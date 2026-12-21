@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fuels &amp; Carbon Markets Dashboard</title>
 <link rel="stylesheet" href="assets/style.css">
+<style>.btn-link{display:inline-block;padding:5px 10px;border:1px solid var(--border);border-radius:6px;color:var(--text-primary);text-decoration:none;background:var(--surface-1)}.btn-link:hover{border-color:var(--text-secondary)}</style>
 <script>try{const t=localStorage.getItem("pd-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -113,14 +114,26 @@
     </section>
 
     <section id="tab-live" class="tab">
+      <p class="note">TradingView's free embedded chart can't show CME, NYMEX or CBOT futures (CL, HO, RB, ZL...). Those exchanges don't license their data to embedded widgets, so they show "only available on TradingView". Use the quick picks below. For your real-time futures with your subscription, use the "Open on TradingView" button.</p>
       <div class="row-controls">
         <label for="tvSymbol">TradingView symbol</label>
-        <input id="tvSymbol" value="NYMEX:HO1!" spellcheck="false">
+        <input id="tvSymbol" value="TVC:USOIL" spellcheck="false">
         <button id="tvGo" type="button">Load</button>
-        <span class="muted">Try NYMEX:CL1!, NYMEX:RB1!, CBOT:ZL1!, CBOT:ZS1!, NYSE:VLO</span>
+        <a id="tvOpen" class="btn-link" href="https://www.tradingview.com/chart/?symbol=NYMEX%3AHO1%21" target="_blank" rel="noopener">Open on TradingView ↗</a>
+      </div>
+      <div class="row-controls" id="tvPicks">
+        <span class="muted">Quick picks:</span>
+        <button type="button" data-sym="TVC:USOIL">WTI (TVC)</button>
+        <button type="button" data-sym="TVC:UKOIL">Brent (TVC)</button>
+        <button type="button" data-sym="NYSE:VLO">VLO</button>
+        <button type="button" data-sym="NYSE:MPC">MPC</button>
+        <button type="button" data-sym="NYSE:PSX">PSX</button>
+        <button type="button" data-sym="NYSE:DAR">DAR</button>
+        <button type="button" data-sym="NYSE:ADM">ADM</button>
+        <button type="button" data-sym="AMEX:XLE">XLE</button>
       </div>
       <div class="card tv"><div id="tvChart" class="tv-holder"></div></div>
-      <p class="muted small">TradingView's embedded widget shows TradingView's own feed (exchange data may be delayed). It does not use your TradingView subscription; open the chart on tradingview.com for your real-time data and saved layouts.</p>
+      <p class="muted small">The embedded chart shows TradingView's public feed and does not use your subscription. Open on TradingView opens the same symbol (or any NYMEX/CBOT futures you type, e.g. NYMEX:HO1!, CBOT:ZL1!) in your own TradingView account.</p>
     </section>
   </main>
 
@@ -128,5 +141,16 @@
 </div>
 <script src="assets/lightweight-charts.standalone.production.js"></script>
 <script src="assets/app.js"></script>
+<script>
+  // Live charts tab: quick picks + "Open on TradingView" link that follows the symbol box.
+  (function () {
+    var box = document.getElementById("tvSymbol"), go = document.getElementById("tvGo"), open = document.getElementById("tvOpen");
+    function sync() { open.href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(box.value.trim() || "NYMEX:HO1!"); }
+    box.addEventListener("input", sync); sync();
+    document.querySelectorAll("#tvPicks [data-sym]").forEach(function (b) {
+      b.addEventListener("click", function () { box.value = b.getAttribute("data-sym"); sync(); go.click(); });
+    });
+  })();
+</script>
 </body>
 </html>
