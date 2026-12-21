@@ -26,25 +26,25 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: pipeline/requirements.txt
-      - run: pip install -r pipeline/requirements.txt
+          cache-dependency-path: price-dashboard/pipeline/requirements.txt
+      - run: pip install -r price-dashboard/pipeline/requirements.txt
       - name: Fetch data
         env:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
-        run: python pipeline/run_all.py
+        run: python price-dashboard/pipeline/run_all.py
       - name: Commit refreshed data
         run: |
           git config user.name "dashboard-bot"
           git config user.email "dashboard-bot@users.noreply.github.com"
-          git add dashboard/data
+          git add price-dashboard/dashboard/data
           git diff --cached --quiet || git commit -m "Refresh dashboard data"
           git push
       - name: Drop licensed data from the public build
         if: ${{ vars.PUBLISH_ICE != 'true' }}
-        run: rm -f dashboard/data/ice.json dashboard/data/manual.json
+        run: rm -f price-dashboard/dashboard/data/ice.json price-dashboard/dashboard/data/manual.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dashboard
+          path: price-dashboard/dashboard
       - id: deploy
         uses: actions/deploy-pages@v4
