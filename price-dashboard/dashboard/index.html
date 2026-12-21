@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuels &amp; Carbon Markets Dashboard</title>
+<link rel="stylesheet" href="assets/style.css">
+<script>try{const t=localStorage.getItem("pd-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div>
+      <h1>Fuels &amp; Carbon Markets</h1>
+      <p class="sub" id="asof">Loading data…</p>
+    </div>
+    <div class="top-actions">
+      <button id="themeBtn" class="ghost" type="button" aria-label="Toggle light or dark theme">Theme</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="futures">Futures &amp; spreads</button>
+    <button role="tab" data-tab="equities">Equities</button>
+    <button role="tab" data-tab="credits">RINs &amp; LCFS</button>
+    <button role="tab" data-tab="programs">Clean fuel programs</button>
+    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
+    <button role="tab" data-tab="fundamentals">Fundamentals</button>
+    <button role="tab" data-tab="live">Live charts</button>
+  </nav>
+
+  <div class="filters" id="rangeBar" role="group" aria-label="Time range">
+    <span class="filter-label">Range</span>
+    <button data-range="90">3M</button>
+    <button data-range="182">6M</button>
+    <button data-range="365" class="on">1Y</button>
+    <button data-range="1095">3Y</button>
+    <button data-range="1826">5Y</button>
+    <button data-range="0">All</button>
+  </div>
+
+  <main>
+    <section id="tab-overview" class="tab on">
+      <div class="tiles" id="tiles"></div>
+      <h2>COT screener <span class="muted">speculator net positions (managed money; leveraged funds for financials), latest report</span></h2>
+      <div class="table-wrap"><table id="cotScreener" class="data"></table></div>
+    </section>
+
+    <section id="tab-futures" class="tab">
+      <h2>Front-month futures <span class="muted">Yahoo Finance continuous contracts, daily settle</span></h2>
+      <div class="grid" id="futGrid"></div>
+      <h2>Spreads</h2>
+      <div class="grid" id="spreadGrid"></div>
+    </section>
+
+    <section id="tab-equities" class="tab">
+      <h2>Relative performance <span class="muted">indexed to 100 at start of range</span></h2>
+      <div class="row-controls" id="eqPicker"></div>
+      <div class="card"><div class="chart tall" id="eqIndexed"></div><div class="legend" id="eqLegend"></div></div>
+      <h2>Prices</h2>
+      <div class="grid" id="eqGrid"></div>
+    </section>
+
+    <section id="tab-credits" class="tab">
+      <h2>RIN prices by D-code <span class="muted">EPA EMTS, $/RIN, volume-weighted by week</span></h2>
+      <div class="card"><div class="chart tall" id="rinPrice"></div><div class="legend" id="rinLegend"></div></div>
+      <div class="two">
+        <div>
+          <h2>California LCFS credit price <span class="muted">CARB weekly average, $/t</span></h2>
+          <div class="card"><div class="chart" id="lcfsPrice"></div><div class="legend" id="lcfsLegend"></div></div>
+        </div>
+        <div>
+          <h2>RIN generation <span class="muted">EPA EMTS, million RINs per month</span></h2>
+          <div class="row-controls" id="genPicker"></div>
+          <div class="card"><div class="chart" id="rinGen"></div></div>
+        </div>
+      </div>
+      <h2>RINs available by vintage <span class="muted">generated minus retired, million RINs</span></h2>
+      <div class="table-wrap"><table id="rinAvail" class="data"></table></div>
+      <div id="manualBlock"></div>
+    </section>
+
+    <section id="tab-programs" class="tab">
+      <h2>Credit prices by program <span class="muted">CA weekly (CARB); OR, WA, BC monthly averages; $/t, BC in C$/t</span></h2>
+      <div class="card"><div class="chart tall" id="progPrice"></div><div class="legend" id="progPriceLegend"></div></div>
+      <div class="row-controls" id="progPicker" role="group" aria-label="Program"></div>
+      <div id="progBody"></div>
+    </section>
+
+    <section id="tab-cot" class="tab">
+      <div class="row-controls">
+        <label for="cotMarket">Market</label>
+        <select id="cotMarket"></select>
+        <span class="seg" role="group" aria-label="Show">
+          <button data-cotview="net" class="on">Net</button>
+          <button data-cotview="long">Long</button>
+          <button data-cotview="short">Short</button>
+          <button data-cotview="notional" hidden>Notional $</button>
+        </span>
+      </div>
+      <h2 id="cotTitle">Net positions by trader group <span class="muted">contracts</span></h2>
+      <div class="card"><div class="chart tall" id="cotChart"></div><div class="legend" id="cotLegend"></div></div>
+      <h2>Open interest <span class="muted">contracts</span></h2>
+      <div class="card"><div class="chart short" id="oiChart"></div></div>
+      <h2>Latest report</h2>
+      <div class="table-wrap"><table id="cotTable" class="data"></table></div>
+    </section>
+
+    <section id="tab-fundamentals" class="tab">
+      <h2>EIA weekly fundamentals</h2>
+      <div class="grid" id="eiaGrid"></div>
+    </section>
+
+    <section id="tab-live" class="tab">
+      <div class="row-controls">
+        <label for="tvSymbol">TradingView symbol</label>
+        <input id="tvSymbol" value="NYMEX:HO1!" spellcheck="false">
+        <button id="tvGo" type="button">Load</button>
+        <span class="muted">Try NYMEX:CL1!, NYMEX:RB1!, CBOT:ZL1!, CBOT:ZS1!, NYSE:VLO</span>
+      </div>
+      <div class="card tv"><div id="tvChart" class="tv-holder"></div></div>
+      <p class="muted small">TradingView's embedded widget shows TradingView's own feed (exchange data may be delayed). It does not use your TradingView subscription; open the chart on tradingview.com for your real-time data and saved layouts.</p>
+    </section>
+  </main>
+
+  <footer class="foot" id="sources"></footer>
+</div>
+<script src="assets/lightweight-charts.standalone.production.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

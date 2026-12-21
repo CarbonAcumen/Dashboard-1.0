@@ -1,0 +1,121 @@
+# Edit this file to choose what the dashboard tracks.
+# Every fetcher writes JSON into dashboard/data/, which the web page reads.
+
+lookback_years: 5
+
+# Continuous front-month futures from Yahoo Finance (free, end of day, delayed).
+# Yahoo uses SYMBOL=F for CME/NYMEX/CBOT continuous contracts.
+futures:
+  - {symbol: "CL=F", name: "WTI Crude",            group: "Energy"}
+  - {symbol: "BZ=F", name: "Brent Crude",          group: "Energy"}
+  - {symbol: "HO=F", name: "NY Harbor ULSD",       group: "Energy"}
+  - {symbol: "RB=F", name: "RBOB Gasoline",        group: "Energy"}
+  - {symbol: "NG=F", name: "Henry Hub Nat Gas",    group: "Energy"}
+  - {symbol: "ZC=F", name: "Corn",                 group: "Ags"}
+  - {symbol: "ZS=F", name: "Soybeans",             group: "Ags"}
+  - {symbol: "ZL=F", name: "Soybean Oil",          group: "Ags"}
+  - {symbol: "ZM=F", name: "Soybean Meal",         group: "Ags"}
+
+# Stocks / ETFs (Yahoo Finance, end of day).
+equities:
+  - {symbol: "VLO",  name: "Valero",               group: "Refiners"}
+  - {symbol: "MPC",  name: "Marathon Petroleum",   group: "Refiners"}
+  - {symbol: "PSX",  name: "Phillips 66",          group: "Refiners"}
+  - {symbol: "DINO", name: "HF Sinclair",          group: "Refiners"}
+  - {symbol: "PBF",  name: "PBF Energy",           group: "Refiners"}
+  - {symbol: "DAR",  name: "Darling Ingredients",  group: "Biofuels"}
+  - {symbol: "GPRE", name: "Green Plains",         group: "Biofuels"}
+  - {symbol: "REX",  name: "REX American",         group: "Biofuels"}
+  - {symbol: "ADM",  name: "ADM",                  group: "Ags"}
+  - {symbol: "BG",   name: "Bunge",                group: "Ags"}
+
+# Spreads computed from the futures above (all converted to $/gal where noted).
+spreads:
+  - {name: "HOBO (ULSD - Soy Oil) $/gal", expr: "HO=F - ZL=F*7.5/100"}
+  - {name: "RBOB crack vs WTI $/bbl",     expr: "RB=F*42 - CL=F"}
+  - {name: "ULSD crack vs WTI $/bbl",     expr: "HO=F*42 - CL=F"}
+
+# CFTC Commitments of Traders. "match" is a case-insensitive substring of the
+# CFTC market name; "code" (CFTC contract market code) wins if given.
+cftc:
+  disaggregated:   # physical commodities: producer, swap, managed money, other
+    - {name: "WTI Crude (NYMEX)",   code: "067651"}
+    - {name: "Brent Last Day (NYMEX)", match: "BRENT LAST DAY - NEW YORK MERCANTILE"}
+    - {name: "NY Harbor ULSD",      code: "022651"}
+    - {name: "RBOB Gasoline",       code: "111659"}
+    - {name: "Nat Gas Henry Hub",   code: "023651"}
+    - {name: "Corn",                code: "002602"}
+    - {name: "Soybeans",            code: "005602"}
+    - {name: "Soybean Oil",         code: "007601"}
+    - {name: "Soybean Meal",        code: "026603"}
+    - {name: "Ethanol (NYMEX)",     code: "025651"}
+    # ICE environmental futures that the CFTC reports (verified Dec 2026)
+    - {name: "D6 RINs current year (ICE)", code: "0063CW", env: true}
+    - {name: "D4 RINs current year (ICE)", code: "0063DG", env: true}
+    - {name: "CA LCFS credits (ICE)",      code: "0063CU", env: true}
+    - {name: "CA Carbon Allowance V2026 (ICE)", code: "0063EE", env: true}
+  # Also pick up any other RIN / LCFS / carbon contract that has reported in
+  # the last 60 days (new vintages, new exchanges). Matched on the CFTC name.
+  search_terms: ["RINS", "LOW CARBON", "CALIF CARBON ALL VINTAGE"]
+  search_max_age_days: 60
+
+# CFTC Traders in Financial Futures (TFF) for equity index futures.
+# Notional = net contracts x multiplier x futures price (Yahoo symbol).
+# "Consolidated" codes combine the E-mini and micro contracts in E-mini terms.
+cftc_equity:
+  - {name: "S&P 500 (E-mini + micro)",  code: "13874+", multiplier: 50,   price: "ES=F"}
+  - {name: "Nasdaq-100 (E-mini + micro)", code: "20974+", multiplier: 20, price: "NQ=F"}
+  - {name: "Dow (E-mini + micro)",       code: "12460+", multiplier: 5,   price: "YM=F"}
+  - {name: "Russell 2000 E-mini",        code: "239742", multiplier: 50,  price: "RTY=F"}
+  - {name: "VIX futures",                code: "1170E1", multiplier: 1000, price: "^VIX"}
+
+# ICE futures from public product pages (end of day, ~2 years per contract).
+# Add any ICE product by pasting its ice.com product page URL. extra_markets
+# keeps specific (e.g. expired) contract months: {marketId: "label"}.
+ice:
+  - name: "D6 RIN (ICE, OPIS current yr)"
+    page: "https://www.ice.com/products/68361253/Biofuel-Outright-D6-RINs-OPIS-Future/data"
+    units: "$/RIN"
+    extra_markets: {}
+  - name: "D4 RIN (ICE, OPIS current yr)"
+    page: "https://www.ice.com/products/69732298/Biofuel-Outright-D4-RINS-OPIS-Future/data"
+    units: "$/RIN"
+    extra_markets: {7230118: "Dec25"}
+  - name: "CA LCFS credit (ICE, OPIS)"
+    page: "https://www.ice.com/products/68358300/California-Low-Carbon-Fuel-Standard-Credit-OPIS-Future/data"
+    units: "$/t"
+    max_contracts: 6
+
+# EPA EMTS (free, official): weekly RIN prices by D-code, monthly generation.
+epa_rins:
+  d_codes: ["D3", "D4", "D5", "D6"]
+
+# CARB LCFS credit price (free, official): weekly/monthly average transfer price.
+lcfs:
+  carb_reports_page: "https://ww2.arb.ca.gov/resources/documents/weekly-lcfs-credit-transfer-activity-reports"
+  carb_quarterly_page: "https://ww2.arb.ca.gov/resources/documents/low-carbon-fuel-standard-reporting-tool-quarterly-summaries"
+
+# Other clean fuel programs (credit prices + quarterly fundamentals).
+programs:
+  oregon:
+    monthly_xlsx: "https://www.oregon.gov/deq/ghgp/Documents/CFPCreditTransferActivityReport.xlsx"
+    quarterly_page: "https://www.oregon.gov/deq/ghgp/cfp/Pages/Quarterly-Data-Summaries.aspx"
+    sections: ["Credits", "Deficits", "Total Volume", "Fuel Average CIs"]
+  washington:
+    library_page: "https://www.ezview.wa.gov/site/alias__1962/37916/clean_fuel_standard_data__reports.aspx"
+    sections: []
+  british_columbia:
+    credit_market_page: "https://www2.gov.bc.ca/gov/content/industry/electricity-alternative-energy/transportation-energies/renewable-low-carbon-fuels/credit-market"
+    bulletin_page: "https://www2.gov.bc.ca/gov/content/industry/electricity-alternative-energy/transportation-energies/renewable-low-carbon-fuels/information-bulletins/34615"
+  new_mexico:
+    reports_page: "https://www.env.nm.gov/clean-transportation-fuel-program/programreportsandannouncements/"
+
+# Optional: EIA fundamentals. Get a free key at https://www.eia.gov/opendata/
+# and set the EIA_API_KEY environment variable.
+eia:
+  series:
+    - {id: "PET.WCESTUS1.W",  name: "US crude stocks ex-SPR (kbbl)"}
+    - {id: "PET.WDISTUS1.W",  name: "US distillate stocks (kbbl)"}
+    - {id: "PET.WGTSTUS1.W",  name: "US gasoline stocks (kbbl)"}
+    - {id: "PET.W_EPOOXE_YOP_NUS_MBBLD.W", name: "US fuel ethanol production (kb/d)"}
+    - {id: "PET.WPULEUS3.W",  name: "US refinery utilization (%)"}
