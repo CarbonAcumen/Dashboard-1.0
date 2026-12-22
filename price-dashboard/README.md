@@ -19,17 +19,17 @@ embed-snippet.html   iframe snippet for your existing site
 
 | Tab | Source | Cost | Freshness |
 |---|---|---|---|
-| Futures & spreads | Yahoo Finance via `yfinance` (CL, BZ, HO, RB, NG, ZC, ZS, ZL, ZM) | Free | End of day |
+| Futures & spreads | Yahoo Finance via `yfinance` (CL, BZ, HO, RB, NG, ZC, ZS, ZL, ZM); RIN spreads D4−D6, D4−D3, D5−D6 from EPA prices and ICE | Free | Every 15 min, 8:45am–3:15pm ET weekdays (Yahoo is ~10 min delayed) |
 | Equities | Yahoo Finance via `yfinance` | Free | End of day |
 | Positioning | CFTC public reporting API, disaggregated futures-only | Free | Weekly (Fri 3:30pm ET) |
-| RINs | EPA EMTS public data: weekly VWAP by D-code, monthly generation, RINs available | Free | ~2-3 week lag |
-| LCFS | CARB weekly LCFS credit transfer report | Free | Weekly, ~1 week lag |
+| RFS & RINs | EPA EMTS public data: weekly VWAP by D-code, RINs available; EPA monthly spreadsheets for gross/net generation, separations, retirements | Free | Monthly, ~2-3 week lag |
+| LCFS | CARB weekly LCFS credit transfer report | Free | Tuesdays 4pm PT + every evening |
 | ICE D4/D6 RIN and CA LCFS futures | ice.com product pages (daily settles by contract) | Free to view; licensed data | End of day |
-| Other clean fuel programs | Oregon DEQ (monthly prices, quarterly data), WA Ecology (monthly prices, quarterly data), BC (monthly prices, annual compliance summary), New Mexico (no market data published yet) | Free | Monthly / quarterly |
+| Other clean fuel programs | Oregon DEQ and WA Ecology (weekly prices from the Credit Transfer Details tab, Tuesdays 4pm PT; quarterly data), Canada CFR (ECCC monthly/quarterly credit transfers, quarterly credit creation reports), BC (monthly prices, annual compliance summary), New Mexico (no market data published yet) | Free | Monthly / quarterly |
 | CA LCFS fundamentals | CARB LRT quarterly summary (credits, deficits, bank, volumes, CI by fuel) | Free | Quarterly |
 | Equity index positioning | CFTC Traders in Financial Futures, with notional value | Free | Weekly |
 | Manual prices | `manual/*.csv` | — | Whenever you paste |
-| Fundamentals | EIA API (stocks, ethanol output, refinery runs) | Free key | Weekly (Wed) |
+| Fundamentals | EIA API (stocks, ethanol output, refinery runs); CEC Weekly Fuels Watch (California refinery production and stocks) | Free key | Weekly |
 | Live charts | TradingView embedded widget | Free | TradingView's feed |
 
 ### Why TradingView and ICE are handled the way they are
@@ -70,7 +70,7 @@ and shows up on your Wix site in one of two ways.
    name `EIA_API_KEY`, value your EIA key. (Never put the key in the code.)
 4. **Actions** tab > "Update dashboard data" > **Run workflow**. In ~2 minutes
    the dashboard is live at `https://<your-github-name>.github.io/markets-dashboard/`.
-   After that it refreshes itself every weekday evening and after the Friday COT release.
+   After that it refreshes itself: futures and spreads every 15 minutes in trading hours, CA LCFS / Oregon / Washington on Tuesdays at 4pm Pacific, everything every weekday evening and after the Friday COT release (see `pipeline/schedule_gate.py`).
 
 **2a. Embed it in a Wix page (easiest)**
 In the Wix Editor: **Add (+) > Embed Code > Embed a Site**, paste the Pages URL,

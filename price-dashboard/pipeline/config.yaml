@@ -107,8 +107,16 @@ programs:
   british_columbia:
     credit_market_page: "https://www2.gov.bc.ca/gov/content/industry/electricity-alternative-energy/transportation-energies/renewable-low-carbon-fuels/credit-market"
     bulletin_page: "https://www2.gov.bc.ca/gov/content/industry/electricity-alternative-energy/transportation-energies/renewable-low-carbon-fuels/information-bulletins/34615"
+  canada_cfr:
+    api: "https://data-donnees.az.ec.gc.ca/api"
+    root: "/climate/products/clean-fuel-regulations-credit-market-reporting/En"
+    catalogue: "https://data-donnees.az.ec.gc.ca/data/climate/products/clean-fuel-regulations-credit-market-reporting/En/monthly-quarterly-credit-transfer-datasets?lang=en"
   new_mexico:
     reports_page: "https://www.env.nm.gov/clean-transportation-fuel-program/programreportsandannouncements/"
+
+# California refinery production and stocks (CEC Weekly Fuels Watch).
+cec:
+  page: "https://www.energy.ca.gov/media/6522"
 
 # Optional: EIA fundamentals. Get a free key at https://www.eia.gov/opendata/
 # and set the EIA_API_KEY environment variable.

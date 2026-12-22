@@ -64,12 +64,45 @@ def transfer_report(content: bytes) -> pd.DataFrame:
     return df[(df["volume"] > 0) & (df["price"] > 0)]
 
 
+def transfer_details(content: bytes) -> pd.DataFrame:
+    """Weekly volume-weighted price from the 'Credit Transfer Details' sheet
+    (one row per transfer: Accepted Date | Proposed Date | Average Credit Price |
+    Credits Transferred). Dated by the proposed (trade) date, since recent
+    transfers have no accepted date yet; weeks end on Friday. Transfers below
+    $1 (zero-price and internal transfers) are left out."""
+    raw = pd.read_excel(io.BytesIO(content), sheet_name="Credit Transfer Details", header=None)
+    hdr = next(i for i in range(10) if any("credit price" in str(v).lower() for v in raw.iloc[i]))
+    df = raw.iloc[hdr + 1:].copy()
+    df.columns = [str(c).strip().lower() for c in raw.iloc[hdr]]
+    date = pd.to_datetime(df["proposed date"], errors="coerce").fillna(pd.to_datetime(df["accepted date"], errors="coerce"))
+    price = pd.to_numeric(df["average credit price"], errors="coerce")
+    vol = pd.to_numeric(df["credits transferred"], errors="coerce")
+    t = pd.DataFrame({"date": date, "price": price, "volume": vol}).dropna()
+    t = t[(t["price"] >= 1) & (t["volume"] > 0)]
+    t["value"] = t["price"] * t["volume"]
+    w = t.set_index("date")[["value", "volume"]].resample("W-FRI").sum()
+    w = w[w["volume"] > 0]
+    w["price"] = w["value"] / w["volume"]
+    return w.reset_index()
+
+
+def add_weekly(out, content):
+    try:
+        w = transfer_details(content)
+        out["weekly_price"] = series_from_df(w, "date", "price")
+        out["weekly_volume"] = series_from_df(w, "date", "volume")
+    except Exception as e:  # keep the monthly series if the details sheet changes
+        print(f"  ! {out['name']} weekly transfer details: {e}")
+
+
 # ---------------- Oregon ----------------
 def oregon(cfg):
     out = {"name": "Oregon CFP", "units": "$/credit (t CO2e)"}
-    df = transfer_report(get(cfg["monthly_xlsx"]).content)
+    content = get(cfg["monthly_xlsx"]).content
+    df = transfer_report(content)
     out["price"] = series_from_df(df, "date", "price")
     out["volume"] = series_from_df(df, "date", "volume")
+    add_weekly(out, content)
     q = newest_quarter_link(links(cfg["quarterly_page"], r"cfp.*q.*\.xlsx$|cfpq.*\.xlsx$"))
     if q:
         raw = pd.read_excel(io.BytesIO(get(q).content), sheet_name="Data Summary", header=None)
@@ -171,9 +204,11 @@ def washington(cfg):
     monthly = [f for f in files if "CreditTransferActivityReport" in f]
     if monthly:
         newest = max(monthly, key=month_key)
-        df = transfer_report(get(newest).content)
+        content = get(newest).content
+        df = transfer_report(content)
         out["price"] = series_from_df(df, "date", "price")
         out["volume"] = series_from_df(df, "date", "volume")
+        add_weekly(out, content)
         out["source"] = newest
     q = newest_quarter_link([f for f in files if re.search(r"quarterlysummary_Q[1-4]20\d\d\.xlsx$", f, re.I)])
     if q:
@@ -182,6 +217,84 @@ def washington(cfg):
         out["quarterly_source"] = q
     if "price" not in out and "quarterly" not in out:
         raise ValueError("no Washington data files found on the library page")
+    return out
+
+
+# ---------------- Canada CFR ----------------
+def eccc_list(cfg, folder, dirs=False):
+    r = requests.get(cfg["api"] + "/path_contents", params={"path": f"{cfg['root']}/{folder}".rstrip("/")}, headers=UA, timeout=120)
+    r.raise_for_status()
+    return [x["name" if dirs else "path"] for x in r.json()["path_contents"] if bool(x["is_directory"]) == dirs]
+
+
+def eccc_file(cfg, path):
+    r = requests.get(cfg["api"] + "/file", params={"path": "/" + path.lstrip("/")}, headers=UA, timeout=180)
+    r.raise_for_status()  # follows the redirect to the signed download address
+    return r.content
+
+
+def cfr_table(raw, period_col):
+    """Rows after the two header rows: Year | Month or 'Qtr n' | n transfers | credits | avg | min | max | n unpriced | unpriced credits.
+    Footnote digits stuck to labels ('October5', 'Qtr 24') are stripped."""
+    rows, year = [], None
+    for _, r in raw.iterrows():
+        y = pd.to_numeric(r[0], errors="coerce")
+        if pd.notna(y) and 2000 < y < 2100:
+            year = int(y)
+        lab = str(r[1]).strip()
+        if year is None or lab == "nan":
+            continue
+        if period_col == "month":
+            m = MONTHS.get(re.sub(r"\d+$", "", lab).lower())
+            if not m:
+                continue
+            date = month_end(year, m)
+        else:
+            q = re.match(r"Q(?:tr|uarter)?\s*([1-4])", lab, re.I)
+            if not q:
+                continue
+            date = pd.Period(f"{year}Q{q.group(1)}", "Q").end_time.normalize()
+        rows.append({"date": date, "price": pd.to_numeric(r[4], errors="coerce"), "volume": pd.to_numeric(r[3], errors="coerce"),
+                     "unpriced": pd.to_numeric(r[8], errors="coerce")})
+    return pd.DataFrame(rows)
+
+
+def canada_cfr(cfg):
+    out = {"name": "Canada CFR", "units": "C$/credit (t CO2e)",
+           "note": "ECCC publishes CFR credit prices and credits created, but not deficits, so there is no bank / deficit ratio for Canada yet."}
+    x = [p for p in eccc_list(cfg, "monthly-quarterly-credit-transfer-datasets") if p.lower().endswith(".xlsx")]
+    if not x:
+        raise ValueError("CFR credit transfer workbook not found")
+    newest = max(x, key=lambda p: (int((re.search(r"(20\d\d)", p) or [0, 0])[1]),
+                                   MONTHS.get((re.search(r"(" + "|".join(MONTHS) + r")", p, re.I) or [0, ""])[1].lower(), 0)))
+    content = eccc_file(cfg, newest)
+    m = cfr_table(pd.read_excel(io.BytesIO(content), sheet_name="Monthly transfers", header=None), "month").dropna(subset=["price"])
+    q = cfr_table(pd.read_excel(io.BytesIO(content), sheet_name="Quarterly transfers", header=None), "quarter").dropna(subset=["price"])
+    out["price"] = series_from_df(m, "date", "price")
+    out["volume"] = series_from_df(m, "date", "volume")
+    out["unpriced_volume"] = series_from_df(m.dropna(subset=["unpriced"]), "date", "unpriced")
+    out["quarterly_price"] = series_from_df(q, "date", "price")
+    out["source"] = cfg["catalogue"]
+    # Credits created from low-CI fuels (compliance category 2, liquids), from the quarterly PDF reports.
+    created = []
+    try:
+        import pdfplumber
+        for folder in sorted(f for f in eccc_list(cfg, "", dirs=True) if re.fullmatch(r"20\d\d", f)):  # one folder per year of quarterly reports
+            for p in eccc_list(cfg, folder):
+                mq = re.search(r"(20\d\d) Quarterly .*Q([1-4])", p)
+                if not (mq and p.lower().endswith(".pdf")):
+                    continue
+                with pdfplumber.open(io.BytesIO(eccc_file(cfg, p))) as pdf:
+                    text = "\n".join(pg.extract_text() or "" for pg in pdf.pages[:8])
+                t = re.search(r"^Total Liquid ([\d,]+) ([\d,]+) ([\d,]+) ([\d,]+)", text, re.M)
+                if t:
+                    v = [int(g.replace(",", "")) for g in t.groups()]
+                    created.append([pd.Period(f"{mq.group(1)}Q{mq.group(2)}", "Q").end_time.strftime("%Y-%m-%d"), v[1] + v[3]])
+    except Exception as e:
+        print(f"  ! CFR quarterly reports: {e}")
+    if created:
+        out["quarterly"] = {"Credits": {"Low-CI liquid fuels (category 2)": sorted(created)}}
+        out["quarterly_source"] = cfg["catalogue"]
     return out
 
 
@@ -201,7 +314,7 @@ def new_mexico(cfg):
 def main():
     cfg = load_config()["programs"]
     progs = []
-    for fn, key in ((oregon, "oregon"), (washington, "washington"), (bc, "british_columbia"), (new_mexico, "new_mexico")):
+    for fn, key in ((oregon, "oregon"), (washington, "washington"), (bc, "british_columbia"), (canada_cfr, "canada_cfr"), (new_mexico, "new_mexico")):
         try:
             p = fn(cfg[key])
             progs.append(p)
@@ -209,7 +322,7 @@ def main():
         except Exception as e:  # one program failing shouldn't drop the others
             print(f"  ! {key}: {e}")
             progs.append({"name": key.replace('_', ' ').title(), "note": f"Fetch failed on last run: {e}"})
-    write_json("programs", {"source": "Oregon DEQ, WA Ecology, BC Ministry of Energy, NMED", "programs": progs})
+    write_json("programs", {"source": "Oregon DEQ, WA Ecology, BC Ministry of Energy, ECCC, NMED", "programs": progs})
 
 
 if __name__ == "__main__":

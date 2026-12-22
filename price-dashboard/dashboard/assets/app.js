@@ -122,7 +122,22 @@
   function futSeries(sym) { return D.futures?.items.find((i) => i.symbol === sym)?.series; }
   // Most-traded active ICE contract for a product (by last reported volume).
   function iceFront(name) { return (D.ice?.items || []).filter((i) => i.active && i.name.includes(name)).sort((a, b) => (b.volume || 0) - (a.volume || 0))[0]; }
-  function progSeries(name) { return D.programs?.programs.find((p) => p.name.includes(name))?.price; }
+  function progOf(name) { return D.programs?.programs.find((p) => p.name.includes(name)); }
+  function progSeries(name) { const p = progOf(name); return p?.weekly_price?.length ? p.weekly_price : p?.price; }
+  // a - b on matching dates
+  function diffSeries(a, b) { if (!a || !b) return []; const m = new Map(b); return a.filter(([d]) => m.has(d)).map(([d, v]) => [d, +(v - m.get(d)).toFixed(6)]); }
+  function rinSpreads() {
+    const P = D.epa_rins?.price || {};
+    const out = [["D4 − D6", diffSeries(P.D4, P.D6)], ["D4 − D3", diffSeries(P.D4, P.D3)], ["D5 − D6", diffSeries(P.D5, P.D6)]].map(([n, s]) => ({ name: `${n} (EPA)`, series: s, d: 3 }));
+    // ICE: same contract month in both products, the most-traded D6 month.
+    const ice = (D.ice?.items || []).filter((i) => i.active);
+    const d6 = ice.filter((i) => i.name.includes("D6")).sort((a, b) => (b.volume || 0) - (a.volume || 0));
+    for (const a of d6) {
+      const b = ice.find((i) => i.name.includes("D4") && i.strip === a.strip);
+      if (b) { out.push({ name: `D4 − D6 ${a.strip} (ICE)`, series: diffSeries(b.series, a.series), d: 4 }); break; }
+    }
+    return out.filter((x) => x.series.length);
+  }
   function spreadSeries(name) { return D.futures?.spreads.find((s) => s.name.startsWith(name))?.series; }
 
   function renderOverview() {
@@ -133,25 +148,28 @@
       { k: "Soybean oil", u: "¢/lb", s: futSeries("ZL=F"), tab: "futures" },
       { k: "HOBO spread", u: "$/gal", s: spreadSeries("HOBO"), d: 3, tab: "futures" },
       { k: "ULSD crack", u: "$/bbl", s: spreadSeries("ULSD crack"), tab: "futures" },
-      { k: "D6 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D6, d: 3, tab: "credits" },
-      { k: "D4 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D4, d: 3, tab: "credits" },
-      ...[["D6", "D6 RIN", "$/RIN", 4], ["D4", "D4 RIN", "$/RIN", 4], ["LCFS", "CA LCFS", "$/t", 2]].map(([n, lab, u, d]) => {
-        const f = iceFront(n); return { k: `${lab} ${f ? f.strip : ""} (ICE)`, u, s: f?.series, d, tab: "credits" };
+      { k: "RBOB crack", u: "$/bbl", s: spreadSeries("RBOB crack"), tab: "futures" },
+      { k: "D6 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D6, d: 3, tab: "rfs" },
+      { k: "D4 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D4, d: 3, tab: "rfs" },
+      { k: "D4 − D6 RIN spread (EPA)", u: "$/RIN", s: diffSeries(D.epa_rins?.price?.D4, D.epa_rins?.price?.D6), d: 3, tab: "futures" },
+      ...[["D6", "D6 RIN", "$/RIN", 4, "rfs"], ["D4", "D4 RIN", "$/RIN", 4, "rfs"], ["LCFS", "CA LCFS", "$/t", 2, "programs"]].map(([n, lab, u, d, tab]) => {
+        const f = iceFront(n); return { k: `${lab} ${f ? f.strip : ""} (ICE)`, u, s: f?.series, d, tab };
       }),
       { k: "CA LCFS credit (CARB)", u: "$/t", s: D.lcfs?.price, tab: "programs" },
-      { k: "Oregon CFP credit", u: "$/t", s: progSeries("Oregon"), tab: "programs" },
-      { k: "Washington CFS credit", u: "$/t", s: progSeries("Washington"), tab: "programs" },
-      { k: "BC LCFS credit", u: "C$/t", s: progSeries("British"), tab: "programs" },
+      { k: "Oregon CFP credit", u: "$/t", s: progSeries("Oregon"), tab: "programs", monthly: !progOf("Oregon")?.weekly_price?.length },
+      { k: "Washington CFS credit", u: "$/t", s: progSeries("Washington"), tab: "programs", monthly: !progOf("Washington")?.weekly_price?.length },
+      { k: "BC LCFS credit", u: "C$/t", s: progSeries("British"), tab: "programs", monthly: true },
+      { k: "Canada CFR credit", u: "C$/t", s: progSeries("Canada"), tab: "programs", monthly: true },
       { k: "Mgd money net, D6 RINs", u: "contracts", s: cotSeries(cotMarket("D6 RINs")), d: 0, tab: "cot", cot: "D6 RINs" },
       { k: "Mgd money net, CA LCFS", u: "contracts", s: cotSeries(cotMarket("LCFS")), d: 0, tab: "cot", cot: "LCFS" },
       { k: "Mgd money net, soybean oil", u: "contracts", s: cotSeries(cotMarket("Soybean Oil")), d: 0, tab: "cot", cot: "Soybean Oil" },
     ];
     // Manual (licensed) ICE settlements, if uploaded, go first.
-    (D.manual?.items || []).slice(0, 4).reverse().forEach((m) => tiles.unshift({ k: m.name, u: "", s: m.series, d: 2, tab: "credits" }));
+    (D.manual?.items || []).slice(0, 4).reverse().forEach((m) => tiles.unshift({ k: m.name, u: "", s: m.series, d: 2, tab: "rfs" }));
     const box = $("#tiles"); box.innerHTML = "";
     tiles.forEach((t) => {
       if (!t.s || !t.s.length) return;
-      const data = inRange(t.s); const l = last(t.s); const monthly = t.tab === "programs" && !/CARB/.test(t.k);
+      const data = inRange(t.s); const l = last(t.s); const monthly = !!t.monthly;
       const wk = t.cot || monthly ? t.s[t.s.length - 2] : back(t.s, 7);
       const chg = wk ? l[1] - wk[1] : null; const d = t.d ?? 2;
       const b = el("button", { className: "tile", type: "button" });
@@ -204,6 +222,10 @@
     if (!D.futures) return noData(g, "futures", "Run <code>python pipeline/run_all.py</code>.");
     D.futures.items.forEach((i) => miniChart(g, `${i.name} <span class="muted small">${i.symbol}</span>`, i.series, "", i.series.at(-1)?.[1] < 10 ? 4 : 2));
     D.futures.spreads.forEach((s) => miniChart(sg, s.name, s.series, "", 3));
+    const rg = $("#rinSpreadGrid"); rg.innerHTML = "";
+    const rs = rinSpreads();
+    if (!rs.length) noData(rg, "RIN spread", "Needs the EPA RIN prices (fetch_epa_rins).");
+    rs.forEach((x) => miniChart(rg, x.name, x.series, "$/RIN", x.d));
   }
 
   function renderEquities() {
@@ -238,9 +260,30 @@
     items.forEach((i) => miniChart(g, `${i.name} <span class="muted small">${i.symbol}</span>`, i.series, "USD"));
   }
 
-  /* ---------- RINs & LCFS ---------- */
-  function renderCredits() {
-    const R = D.epa_rins;
+  /* ---------- RFS & RINs ---------- */
+  const M = (v) => v / 1e6;
+  const mLine = (arr) => inRange(arr || []).map(([t, v]) => ({ time: t, value: M(v) }));
+  const mFmt = { type: "price", precision: 0, minMove: 1 };
+  function iceCards(box, filter, title) {
+    const ice = (D.ice?.items || []).filter((i) => i.active && filter(i.name));
+    box.innerHTML = "";
+    if (!ice.length) {
+      box.appendChild(el("h2", {}, title));
+      box.appendChild(el("div", { className: "note" }, "ICE futures prices are licensed, so they are not shown on the public version of this page. CFTC positioning in these ICE contracts is on the Positioning tab."));
+      return;
+    }
+    const groups = [...new Set(ice.map((i) => i.name))];
+    groups.forEach((g) => {
+      const items = ice.filter((i) => i.name === g);
+      const w = el("div", {}, `<h2>${g} <span class="muted">ICE daily settles by contract month, ${items[0].units}</span></h2><div class="card"><div class="chart"></div><div class="legend"></div></div>`);
+      box.appendChild(w);
+      const c = makeChart($(".chart", w)); const leg = [];
+      items.forEach((it, k) => { const data = toLine(inRange(it.series)); const color = series(k + 1); leg.push({ name: it.strip, color, s: addLine(c, data, color), data }); });
+      fit(c); liveLegend(c, $(".legend", w), leg, items[0].units === "$/t" ? 2 : 4);
+    });
+  }
+  function renderRfs() {
+    const R = D.epa_rins, F = D.epa_rin_flows;
     if (R) {
       const c = makeChart($("#rinPrice")); const leg = [];
       ["D6", "D4", "D5", "D3"].forEach((k, i) => {
@@ -248,16 +291,6 @@
         leg.push({ name: k, color, s: addLine(c, data, color), data });
       });
       fit(c); liveLegend(c, $("#rinLegend"), leg, 3);
-
-      const gp = $("#genPicker"); gp.innerHTML = "";
-      Object.keys(R.generation).sort().forEach((k) => {
-        const b = el("button", { type: "button", className: k === genCode ? "on" : "", textContent: k });
-        b.addEventListener("click", () => { genCode = k; renderTab("credits"); }); gp.appendChild(b);
-      });
-      const gc = makeChart($("#rinGen"));
-      addBars(gc, inRange(R.generation[genCode] || []).map(([t, v]) => ({ time: t, value: v / 1e6 })), series(1), { priceFormat: { type: "price", precision: 0, minMove: 1 } });
-      fit(gc);
-
       const vint = [...new Set(R.available.map((a) => a.vintage))].sort().slice(-3).reverse();
       const codes = ["D3", "D4", "D5", "D6"];
       const at = (v, d) => R.available.find((a) => a.vintage === v && a.d === d);
@@ -266,29 +299,37 @@
     } else {
       noData($("#rinPrice").parentElement, "EPA RIN", "Run <code>python pipeline/run_all.py fetch_epa_rins</code>.");
     }
-    if (D.lcfs) {
-      const c = makeChart($("#lcfsPrice")); const leg = [];
-      const a = toLine(inRange(D.lcfs.price)); leg.push({ name: "All transfers", color: series(1), s: addLine(c, a, series(1)), data: a });
-      if (D.lcfs.type1) { const b = toLine(inRange(D.lcfs.type1)); leg.push({ name: "Type 1 (spot, ≤10 days)", color: series(2), s: addLine(c, b, series(2)), data: b }); }
-      fit(c); liveLegend(c, $("#lcfsLegend"), leg, 2);
-    }
-    const mb = $("#manualBlock"); mb.innerHTML = "";
-    const ice = (D.ice?.items || []).filter((i) => i.active);
-    mb.appendChild(el("h2", {}, `ICE RIN &amp; LCFS futures <span class="muted">daily settles from ice.com, by contract month</span>`));
-    if (ice.length) {
-      const groups = [...new Set(ice.map((i) => i.name))];
-      const two = el("div", { className: "two" }); mb.appendChild(two);
-      groups.forEach((g) => {
-        const box = el("div"); two.appendChild(box);
-        const items = ice.filter((i) => i.name === g);
-        box.innerHTML = `<div class="card"><div class="mini-head"><span class="name">${g}</span><span class="muted small">${items[0].units}</span></div><div class="chart"></div><div class="legend"></div></div>`;
-        const c = makeChart($(".chart", box)); const leg = [];
-        items.forEach((it, k) => { const data = toLine(inRange(it.series)); const color = series(k + 1); leg.push({ name: it.strip, color, s: addLine(c, data, color), data }); });
-        fit(c); liveLegend(c, $(".legend", box), leg, items[0].units === "$/t" ? 2 : 4);
+    if (F) {
+      const codes = Object.keys(F.gross).sort();
+      if (!codes.includes(genCode)) genCode = codes.includes("D6") ? "D6" : codes[0];
+      const gp = $("#genPicker"); gp.innerHTML = `<span class="muted">D-code:</span>`;
+      codes.forEach((k) => {
+        const b = el("button", { type: "button", className: k === genCode ? "on" : "", textContent: k });
+        b.addEventListener("click", () => { genCode = k; renderTab("rfs"); }); gp.appendChild(b);
       });
+      const pair = (id, legId, defs) => {
+        const c = makeChart($(id)); const leg = [];
+        defs.forEach(([name, arr, color, bars]) => {
+          const data = mLine(arr); if (!data.length) return;
+          const s = bars ? addBars(c, data, color, { priceFormat: mFmt }) : addLine(c, data, color, { priceFormat: mFmt });
+          leg.push({ name, color, s, data });
+        });
+        fit(c); liveLegend(c, $(legId), leg, 0);
+      };
+      pair("#rinGen", "#rinGenLegend", [["Gross generation", F.gross[genCode], series(1), true], ["Net generation", F.net[genCode], series(2)]]);
+      pair("#rinSep", "#rinSepLegend", [["All separations", F.separated[genCode], series(3), true], ["of which exports", F.separated_export[genCode], series(4)]]);
+      pair("#rinRet", "#rinRetLegend", [["Retired for compliance", F.retired_compliance[genCode], series(5), true], ["Other retirements", F.retired_other[genCode], series(2)]]);
+      $("#rinFlowNote").innerHTML = `Net generation = gross generation − RINs separated on export − RINs retired for non-compliance reasons (spills, invalid RINs, non-transport use, volume corrections). Separations and retirements are published as running totals per RIN year, so each month here is that month's file minus the previous month's. Latest production month (${F.partial_month}) is still being reported and will be revised up. Files as of ${F.as_of.generation}. <a href="https://www.epa.gov/fuels-registration-reporting-and-compliance-help/spreadsheet-rin-generation-and-renewable-fuel" target="_blank" rel="noopener">EPA source</a>`;
+      const yrs = [...new Set(F.vintage.map((v) => v.year))].sort().reverse();
+      const vat = (y) => F.vintage.find((v) => v.year === y && v.d === genCode) || {};
+      const cell = (x) => x != null ? fmt(M(x), 0) : "–";
+      $("#rinVintage").innerHTML = `<thead><tr><th>${genCode} by RIN year</th><th>Generated</th><th>Separated</th><th>Retired</th><th>Separated, not yet retired</th><th>Generated, not yet separated</th></tr></thead><tbody>${yrs.map((y) => {
+        const v = vat(y); return `<tr><td>${y}</td><td>${cell(v.generated)}</td><td>${cell(v.separated)}</td><td>${cell(v.retired)}</td><td>${v.separated != null && v.retired != null ? cell(v.separated - v.retired) : "–"}</td><td>${v.generated != null && v.separated != null ? cell(v.generated - v.separated) : "–"}</td></tr>`; }).join("")}</tbody>`;
     } else {
-      mb.appendChild(el("div", { className: "note" }, "ICE futures prices are licensed, so they are not shown on the public version of this page. CFTC positioning in the ICE RIN and LCFS contracts is on the Positioning tab."));
+      noData($("#rinGen").parentElement, "RIN generation", "Run <code>python pipeline/run_all.py fetch_rin_flows</code>.");
     }
+    iceCards($("#iceRinBlock"), (n) => /RIN/.test(n), "ICE RIN futures");
+    const mb = $("#manualBlock"); mb.innerHTML = "";
     const items = D.manual?.items || [];
     if (items.length) {
       mb.appendChild(el("h2", {}, `Your manual prices <span class="muted">manual/*.csv</span>`));
@@ -306,14 +347,64 @@
     return list;
   }
   const pick = (sec, ...names) => { if (!sec) return null; for (const n of names) if (sec[n]) return sec[n]; return null; };
+  function addSeries(a, b) { if (!b) return a; const m = new Map(b); return a.map(([d, v]) => [d, v + (m.get(d) || 0)]); }
+  // Total credits, deficits and bank per quarter (or per year for BC).
+  function balance(p) {
+    const Q = p.quarterly;
+    if (Q && Q["Deficits"]) {
+      let credits = pick(Q["Project Type"], "Total Credits");
+      if (!credits) { credits = pick(Q["Credits"], "Total"); if (credits && Q["Electricity Credits"]) credits = addSeries(credits, pick(Q["Electricity Credits"], "Total")); }
+      const deficits = (pick(Q["Deficits"], "Total Deficits", "Total") || []).map(([d, v]) => [d, Math.abs(v)]);
+      if (!credits || !deficits.length) return null;
+      let bank = pick(Q["Project Type"], "Cumulative Bank"), est = false;
+      if (!bank) { const dm = new Map(deficits); let run = 0; bank = credits.filter(([d]) => dm.has(d)).map(([d, v]) => [d, (run += v - dm.get(d))]); est = true; }
+      return { credits, deficits, bank, est, per: 1 };
+    }
+    const A = p.annual && p.annual["Credit market (t CO2e)"];
+    if (A && A["Surplus credits (debits)"]) {
+      let run = 0; const bank = A["Surplus credits (debits)"].map(([d, v]) => [d, (run += v)]);
+      const deficits = (A["Debits from fuel supply"] || []).map(([d, v]) => [d, Math.abs(v) / 4]);
+      return { credits: null, deficits, bank, est: true, per: 4, annual: true };
+    }
+    return null;
+  }
+  function bankRatio(p) {
+    const b = balance(p); if (!b) return null;
+    const dd = b.deficits; const idx = new Map(dd.map(([d], i) => [d, i]));
+    const ratio = b.bank.filter(([d]) => idx.has(d)).map(([d, v]) => {
+      const i = idx.get(d); const w = dd.slice(Math.max(0, i - (b.annual ? 0 : 3)), i + 1).map((x) => x[1]);
+      const avg = w.reduce((x, y) => x + y, 0) / w.length;
+      return avg > 0 && (b.annual || w.length === 4) ? [d, +(v / avg).toFixed(2)] : null;
+    }).filter(Boolean);
+    return { ...b, ratio };
+  }
+  const progPrice = (p) => (p.weekly_price?.length ? p.weekly_price : p.price) || [];
   function renderPrograms() {
     const progs = programs();
     const pc = makeChart($("#progPrice")); const leg = [];
-    progs.filter((p) => p.price && p.price.length).forEach((p, i) => {
-      const data = toLine(inRange(p.price)); const color = series(i + 1);
+    progs.filter((p) => progPrice(p).length).forEach((p, i) => {
+      const data = toLine(inRange(progPrice(p))); const color = series(i + 1);
       leg.push({ name: p.name + (p.units?.startsWith("C$") ? " (C$)" : ""), color, s: addLine(pc, data, color), data });
     });
     fit(pc); liveLegend(pc, $("#progPriceLegend"), leg, 2);
+
+    // Bank / deficit ratio, all programs on one axis (quarters of cover).
+    const bc = makeChart($("#bankRatio")); const bl = [];
+    progs.forEach((p, i) => {
+      const r = bankRatio(p); if (!r || !r.ratio.length) return;
+      const data = toLine(inRangeQ(r.ratio)); const color = series(i + 1);
+      bl.push({ name: p.name + (r.est ? " (est.)" : ""), color, s: addLine(bc, data, color, { pointMarkersVisible: true }), data });
+    });
+    fit(bc); liveLegend(bc, $("#bankRatioLegend"), bl, 1);
+    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon and Washington (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet; New Mexico has no data yet. Quarterly charts show at least 3 years.";
+
+    if (D.lcfs) {
+      const c = makeChart($("#lcfsPrice")); const lg = [];
+      const a = toLine(inRange(D.lcfs.price)); lg.push({ name: "All transfers", color: series(1), s: addLine(c, a, series(1)), data: a });
+      if (D.lcfs.type1) { const b = toLine(inRange(D.lcfs.type1)); lg.push({ name: "Type 1 (spot, ≤10 days)", color: series(2), s: addLine(c, b, series(2)), data: b }); }
+      fit(c); liveLegend(c, $("#lcfsLegend"), lg, 2);
+    }
+    iceCards($("#iceLcfsBlock"), (n) => /LCFS/.test(n), "ICE CA LCFS futures");
 
     const picker = $("#progPicker"); picker.innerHTML = "";
     progs.forEach((p) => {
@@ -324,19 +415,33 @@
     const body = $("#progBody"); body.innerHTML = "";
     if (!p) return;
     if (p.note) body.appendChild(el("div", { className: "note" }, p.note));
+    // Bank ratio against price for this program: two stacked charts, same dates.
+    const r = bankRatio(p);
+    if (r && r.ratio.length) {
+      const box = el("div", {}, `<h2>${p.name}: bank / deficit ratio vs credit price <span class="muted">quarters of deficits in the bank (top), credit price ${p.units ? p.units.split(" ")[0] : ""} (bottom)</span></h2><div class="card"><div class="chart short"></div><div class="legend"></div><div class="chart short"></div><div class="legend"></div></div>`);
+      body.appendChild(box);
+      const [ca, cb] = $$(".chart", box); const [la, lb] = $$(".legend", box);
+      const rd = toLine(inRangeQ(r.ratio));
+      const c1 = makeChart(ca); liveLegend(c1, la, [{ name: "Quarters of cover" + (r.est ? " (est.)" : ""), color: series(1), s: addLine(c1, rd, series(1), { pointMarkersVisible: true }), data: rd }], 1); fit(c1);
+      // Price over the same span (from the start of the first quarter shown).
+      const from = rd.length ? new Date(new Date(rd[0].time).getTime() - 92 * 864e5).toISOString().slice(0, 10) : "0000";
+      const pd = toLine(progPrice(p).filter(([d]) => d >= from));
+      const c2 = makeChart(cb); liveLegend(c2, lb, [{ name: "Credit price", color: series(2), s: addLine(c2, pd, series(2)), data: pd }], 2); fit(c2);
+    }
     const Q = p.quarterly;
     if (Q && Object.keys(Q).length) {
-      const credits = pick(Q["Project Type"], "Total Credits") || pick(Q["Credits"], "Total");
-      const deficits = pick(Q["Deficits"], "Total Deficits", "Total");
+      const bal = balance(p);
+      const credits = bal?.credits || pick(Q["Project Type"], "Total Credits") || pick(Q["Credits"], "Total");
+      const deficits = bal?.deficits || pick(Q["Deficits"], "Total Deficits", "Total");
       const two = el("div", { className: "two" }); body.appendChild(two);
       const a = el("div", {}, `<h2>Credits vs deficits <span class="muted">per quarter, t CO2e (quarterly charts show at least 3 years)</span></h2><div class="card"><div class="chart"></div><div class="legend"></div></div>`); two.appendChild(a);
       const c1 = makeChart($(".chart", a)); const l1 = [];
       [["Credits", credits, 1], ["Deficits", deficits, 2]].forEach(([n, ser, k]) => { if (!ser) return; const d = toLine(inRangeQ(ser)); l1.push({ name: n, color: series(k), s: addLine(c1, d, series(k), { priceFormat: { type: "volume" } }), data: d }); });
       fit(c1); liveLegend(c1, $(".legend", a), l1, 0);
-      const bank = pick(Q["Project Type"], "Cumulative Bank");
+      const bank = bal?.bank;
       const b = el("div"); two.appendChild(b);
       if (bank) {
-        b.innerHTML = `<h2>Cumulative credit bank <span class="muted">t CO2e</span></h2><div class="card"><div class="chart"></div></div>`;
+        b.innerHTML = `<h2>Cumulative credit bank <span class="muted">t CO2e${bal.est ? ", estimated as cumulative credits − deficits" : ""}</span></h2><div class="card"><div class="chart"></div></div>`;
         const c2 = makeChart($(".chart", b)); addLine(c2, toLine(inRangeQ(bank)), series(1), { priceFormat: { type: "volume" } }); fit(c2);
       } else if (credits && deficits) {
         b.innerHTML = `<h2>Net credits (credits − deficits) <span class="muted">per quarter, t CO2e</span></h2><div class="card"><div class="chart"></div></div>`;
@@ -421,9 +526,14 @@
     if (!D.eia || !D.eia.items.length) return noData(g, "EIA", "Get a free key at eia.gov/opendata, set <code>EIA_API_KEY</code>, and the next run fills this tab with weekly stocks, ethanol output and refinery utilization.");
     D.eia.items.forEach((i) => miniChart(g, i.name, i.series, "", 0));
   }
+  function renderCec() {
+    const g = $("#cecGrid"); g.innerHTML = "";
+    if (!D.cec || !D.cec.items.length) return noData(g, "CEC", "Run <code>python pipeline/run_all.py fetch_cec</code>.");
+    D.cec.items.forEach((i) => miniChart(g, i.name, i.series, "kbbl", 0));
+  }
   let tvLoaded = "";
   function renderLive(force) {
-    const sym = $("#tvSymbol").value.trim() || "NYMEX:HO1!";
+    const sym = $("#tvSymbol").value.trim() || "TVC:USOIL";
     const theme = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     if (!force && tvLoaded === sym + theme) return;
     tvLoaded = sym + theme;
@@ -437,7 +547,7 @@
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, credits: renderCredits, programs: renderPrograms, cot: renderCot, fundamentals: renderFundamentals, live: () => renderLive(false) };
+  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, live: () => renderLive(false) };
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
@@ -472,7 +582,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");
@@ -483,7 +593,7 @@
     $("#sources").innerHTML = "Sources: " + srcs.join(" · ") +
       ". Charts by <a href=\"https://www.tradingview.com/\" target=\"_blank\" rel=\"noopener\">TradingView Lightweight Charts</a>. Not investment advice.";
     const start = location.hash.slice(1);
-    showTab(renderers[start] ? start : "overview");
+    showTab(renderers[start] ? start : start === "credits" ? "rfs" : "overview");
   }
   init();
 })();

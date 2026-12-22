@@ -1,4 +1,5 @@
-/* Colors follow a validated categorical palette; dark mode uses its own steps. */
+/* Chart colors: Carbon Acumen palette, in an order checked so neighbouring series stay
+   distinguishable (incl. colour-blind). Dark mode uses lighter steps of the same hues. */
 .viz-root {
   color-scheme: light;
   --surface-0: #f6f6f4;
@@ -7,17 +8,18 @@
   --grid: #efefec;
   --text-primary: #191919;
   --text-secondary: #666666;
-  --accent: #257de0;
+  --accent: #0033A0;
   --good: #006c10;
   --bad: #c23233;
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --series-3: #00b894;
-  --series-4: #f2a600;
-  --series-5: #ee7fac;
-  --series-6: #008a17;
-  --series-7: #6a4ce2;
-  --series-8: #ec4647;
+  --series-1: #00274C;
+  --series-2: #C8102E;
+  --series-3: #2D67FF;
+  --series-4: #F2A900;
+  --series-5: #0033A0;
+  --series-6: #00B140;
+  --series-7: #8B2332;
+  --series-8: #D44500;
+  --series-9: #FFCB05;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -28,17 +30,18 @@
     --grid: #242424;
     --text-primary: #efefef;
     --text-secondary: #9c9c9c;
-    --accent: #338ced;
+    --accent: #4F86FF;
     --good: #0aac23;
     --bad: #eb6263;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --series-3: #00a888;
-    --series-4: #d28e05;
-    --series-5: #e24d8b;
-    --series-6: #0aac23;
-    --series-7: #9887ef;
-    --series-8: #eb6263;
+    --series-1: #7FA6DB;
+    --series-2: #F0465E;
+    --series-3: #4F86FF;
+    --series-4: #F2A900;
+    --series-5: #A9B8FF;
+    --series-6: #1FC75A;
+    --series-7: #B8384C;
+    --series-8: #F07A3A;
+    --series-9: #FFCB05;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -49,17 +52,18 @@
   --grid: #242424;
   --text-primary: #efefef;
   --text-secondary: #9c9c9c;
-  --accent: #338ced;
+  --accent: #4F86FF;
   --good: #0aac23;
   --bad: #eb6263;
-  --series-1: #338ced;
-  --series-2: #e76624;
-  --series-3: #00a888;
-  --series-4: #d28e05;
-  --series-5: #e24d8b;
-  --series-6: #0aac23;
-  --series-7: #9887ef;
-  --series-8: #eb6263;
+  --series-1: #7FA6DB;
+  --series-2: #F0465E;
+  --series-3: #4F86FF;
+  --series-4: #F2A900;
+  --series-5: #A9B8FF;
+  --series-6: #1FC75A;
+  --series-7: #B8384C;
+  --series-8: #F07A3A;
+  --series-9: #FFCB05;
 }
 
 * { box-sizing: border-box; }
