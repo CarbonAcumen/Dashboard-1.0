@@ -1,0 +1,4 @@
+# Licensed ICE prices and your manual uploads stay out of the public repo
+price-dashboard/dashboard/data/ice.json
+price-dashboard/dashboard/data/manual.json
+__pycache__/
