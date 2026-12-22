@@ -127,3 +127,36 @@ eia:
     - {id: "PET.WGTSTUS1.W",  name: "US gasoline stocks (kbbl)"}
     - {id: "PET.W_EPOOXE_YOP_NUS_MBBLD.W", name: "US fuel ethanol production (kb/d)"}
     - {id: "PET.WPULEUS3.W",  name: "US refinery utilization (%)"}
+
+# News tab: headlines + links only (no article text), from Google News search
+# feeds and the Federal Register. Edit the searches to change what shows up;
+# "require" keeps only headlines that match it (a regular expression).
+news:
+  max_age_days: 120
+  per_program: 40
+  programs:
+    - name: "RFS & RINs"
+      require: '\bRINs?\b|RFS|renewable fuel|biofuel|ethanol|biodiesel|renewable diesel|refin|exemption|E15|biomass'
+      queries: ['"Renewable Fuel Standard"', 'RIN prices biofuel', '"renewable volume obligations"', '"small refinery exemptions"']
+      federal_register: 'renewable fuel standard'
+    - name: "California LCFS"
+      require: 'fuel|diesel|ethanol|biogas|RNG|carbon|LCFS|CFP|CFS|credit|CARB'
+      queries: ['"Low Carbon Fuel Standard" California', 'CARB LCFS', 'LCFS California credit prices']
+    - name: "Oregon CFP"
+      require: 'fuel|diesel|ethanol|biogas|RNG|carbon|LCFS|CFP|CFS|credit'
+      queries: ['"Clean Fuels Program" Oregon', 'Oregon clean fuels DEQ']
+    - name: "Washington CFS"
+      require: 'fuel|diesel|ethanol|biogas|RNG|carbon|LCFS|CFP|CFS|credit'
+      queries: ['"Clean Fuel Standard" Washington Ecology', 'Washington clean fuel standard credits']
+    - name: "BC LCFS"
+      require: 'fuel|LCFS|carbon intensity'
+      queries: ['"low carbon fuels" British Columbia', '"Low Carbon Fuels Act" BC']
+    - name: "Canada CFR"
+      require: 'fuel|CFR'
+      queries: ['"Clean Fuel Regulations" Canada']
+    - name: "New Mexico CTFP"
+      require: 'fuel|CTFP'
+      queries: ['"Clean Transportation Fuel" New Mexico']
+    - name: "Biofuel tax credits (45Z)"
+      require: '45Z|tax credit|biodiesel|biofuel|renewable diesel|SAF|aviation fuel'
+      queries: ['45Z clean fuel production credit', 'biodiesel renewable diesel tax credit']

@@ -25,7 +25,7 @@ INTRADAY_CRON = "*/15 13-20 * * 1-5"
 WEEKLY_CRONS = {"0 23 * * 2", "0 0 * * 3"}
 FETCHERS = {
     "intraday": "fetch_market",
-    "weekly": "fetch_lcfs fetch_programs",
+    "weekly": "fetch_lcfs fetch_programs fetch_news",
     "full": "",  # run_all.py with no arguments runs every fetcher
 }
 

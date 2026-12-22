@@ -28,6 +28,7 @@
     <button role="tab" data-tab="programs">Clean Fuel Programs</button>
     <button role="tab" data-tab="cot">Positioning (CFTC)</button>
     <button role="tab" data-tab="fundamentals">Fundamentals</button>
+    <button role="tab" data-tab="news">News</button>
     <button role="tab" data-tab="live">Live charts</button>
   </nav>
 
@@ -53,7 +54,7 @@
       <div class="grid" id="futGrid"></div>
       <h2>Spreads</h2>
       <div class="grid" id="spreadGrid"></div>
-      <h2>RIN spreads <span class="muted">EPA weekly average prices, and ICE futures for the same contract month, $/RIN</span></h2>
+      <h2>RIN spreads <span class="muted">EPA current-year vintage, 4-week average (switch on the RFS &amp; RINs tab), and ICE futures for the same contract month, $/RIN</span></h2>
       <div class="grid" id="rinSpreadGrid"></div>
     </section>
 
@@ -67,7 +68,11 @@
     </section>
 
     <section id="tab-rfs" class="tab">
-      <h2>RIN prices by D-code <span class="muted">EPA EMTS, $/RIN, volume-weighted by week</span></h2>
+      <h2>RIN prices by D-code <span class="muted">EPA EMTS, current-year vintage only (2026 RINs in 2026, etc.), $/RIN, volume-weighted</span></h2>
+      <div class="row-controls"><span class="seg" role="group" aria-label="Averaging">
+        <button data-rinview="4w" class="on">4-week average</button>
+        <button data-rinview="wk">Weekly</button>
+      </span></div>
       <div class="card"><div class="chart tall" id="rinPrice"></div><div class="legend" id="rinLegend"></div></div>
       <div class="row-controls" id="genPicker" role="group" aria-label="D-code"></div>
       <div class="two">
@@ -132,6 +137,14 @@
       <div class="grid" id="eiaGrid"></div>
       <h2>California refineries <span class="muted">CEC Weekly Fuels Watch, thousand barrels (production per week; stocks at week end)</span></h2>
       <div class="grid" id="cecGrid"></div>
+    </section>
+
+    <section id="tab-news" class="tab">
+      <h2>Policy news <span class="muted">headlines from news outlets and the Federal Register, newest first; links open the original</span></h2>
+      <div class="row-controls" id="newsPicker" role="group" aria-label="Program"></div>
+      <div class="row-controls"><input id="newsSearch" type="search" placeholder="Search headlines" spellcheck="false" style="min-width:260px"></div>
+      <div class="table-wrap"><table id="newsTable" class="data news"></table></div>
+      <p class="muted small" id="newsNote"></p>
     </section>
 
     <section id="tab-live" class="tab">

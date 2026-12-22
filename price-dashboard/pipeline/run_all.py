@@ -6,7 +6,7 @@ import importlib
 import sys
 import traceback
 
-FETCHERS = ["fetch_market", "fetch_cftc", "fetch_cftc_equity", "fetch_epa_rins", "fetch_rin_flows", "fetch_ice", "fetch_lcfs", "fetch_programs", "fetch_cec", "fetch_eia", "fetch_manual"]
+FETCHERS = ["fetch_market", "fetch_cftc", "fetch_cftc_equity", "fetch_epa_rins", "fetch_rin_flows", "fetch_ice", "fetch_lcfs", "fetch_programs", "fetch_cec", "fetch_news", "fetch_eia", "fetch_manual"]
 
 
 def main() -> int:

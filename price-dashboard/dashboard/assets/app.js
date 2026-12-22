@@ -13,6 +13,8 @@
   const eqSlots = new Map();    // equity symbol -> palette slot (stable while selected)
   let cotView = "net";
   let genCode = "D6";
+  let rinView = "4w";           // EPA RIN prices: "4w" 4-week rolling VWAP, "wk" weekly
+  const rinP = () => (rinView === "4w" && D.epa_rins?.price_4w) || D.epa_rins?.price || {};
   const COT_GROUPS = ["Managed Money", "Producer/Merchant", "Swap Dealers", "Other Reportables", "Non-Reportables"];
   const groupsOf = (m) => m.groups || COT_GROUPS;
   const specOf = (m) => (m.net["Managed Money"] ? "Managed Money" : "Leveraged Funds");
@@ -127,8 +129,8 @@
   // a - b on matching dates
   function diffSeries(a, b) { if (!a || !b) return []; const m = new Map(b); return a.filter(([d]) => m.has(d)).map(([d, v]) => [d, +(v - m.get(d)).toFixed(6)]); }
   function rinSpreads() {
-    const P = D.epa_rins?.price || {};
-    const out = [["D4 − D6", diffSeries(P.D4, P.D6)], ["D4 − D3", diffSeries(P.D4, P.D3)], ["D5 − D6", diffSeries(P.D5, P.D6)]].map(([n, s]) => ({ name: `${n} (EPA)`, series: s, d: 3 }));
+    const P = rinP(); const tag = rinView === "4w" ? "EPA, 4-wk avg" : "EPA, weekly";
+    const out = [["D4 − D6", diffSeries(P.D4, P.D6)], ["D4 − D3", diffSeries(P.D4, P.D3)], ["D5 − D6", diffSeries(P.D5, P.D6)]].map(([n, s]) => ({ name: `${n} (${tag})`, series: s, d: 3 }));
     // ICE: same contract month in both products, the most-traded D6 month.
     const ice = (D.ice?.items || []).filter((i) => i.active);
     const d6 = ice.filter((i) => i.name.includes("D6")).sort((a, b) => (b.volume || 0) - (a.volume || 0));
@@ -149,9 +151,9 @@
       { k: "HOBO spread", u: "$/gal", s: spreadSeries("HOBO"), d: 3, tab: "futures" },
       { k: "ULSD crack", u: "$/bbl", s: spreadSeries("ULSD crack"), tab: "futures" },
       { k: "RBOB crack", u: "$/bbl", s: spreadSeries("RBOB crack"), tab: "futures" },
-      { k: "D6 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D6, d: 3, tab: "rfs" },
-      { k: "D4 RIN (EPA)", u: "$/RIN", s: D.epa_rins?.price?.D4, d: 3, tab: "rfs" },
-      { k: "D4 − D6 RIN spread (EPA)", u: "$/RIN", s: diffSeries(D.epa_rins?.price?.D4, D.epa_rins?.price?.D6), d: 3, tab: "futures" },
+      { k: "D6 RIN, current yr (EPA 4-wk)", u: "$/RIN", s: rinP().D6, d: 3, tab: "rfs" },
+      { k: "D4 RIN, current yr (EPA 4-wk)", u: "$/RIN", s: rinP().D4, d: 3, tab: "rfs" },
+      { k: "D4 − D6 RIN spread (EPA 4-wk)", u: "$/RIN", s: diffSeries(rinP().D4, rinP().D6), d: 3, tab: "futures" },
       ...[["D6", "D6 RIN", "$/RIN", 4, "rfs"], ["D4", "D4 RIN", "$/RIN", 4, "rfs"], ["LCFS", "CA LCFS", "$/t", 2, "programs"]].map(([n, lab, u, d, tab]) => {
         const f = iceFront(n); return { k: `${lab} ${f ? f.strip : ""} (ICE)`, u, s: f?.series, d, tab };
       }),
@@ -286,8 +288,9 @@
     const R = D.epa_rins, F = D.epa_rin_flows;
     if (R) {
       const c = makeChart($("#rinPrice")); const leg = [];
+      const P = rinP();
       ["D6", "D4", "D5", "D3"].forEach((k, i) => {
-        if (!R.price[k]) return; const data = toLine(inRange(R.price[k])); const color = series(i + 1);
+        if (!P[k]) return; const data = toLine(inRange(P[k])); const color = series(i + 1);
         leg.push({ name: k, color, s: addLine(c, data, color), data });
       });
       fit(c); liveLegend(c, $("#rinLegend"), leg, 3);
@@ -531,6 +534,24 @@
     if (!D.cec || !D.cec.items.length) return noData(g, "CEC", "Run <code>python pipeline/run_all.py fetch_cec</code>.");
     D.cec.items.forEach((i) => miniChart(g, i.name, i.series, "kbbl", 0));
   }
+  let newsSel = "All";
+  const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function renderNews() {
+    const N = D.news, t = $("#newsTable"), pk = $("#newsPicker");
+    if (!N || !N.items.length) { pk.innerHTML = ""; return noData(t.parentElement, "news", "Run <code>python pipeline/run_all.py fetch_news</code>."); }
+    pk.innerHTML = "";
+    ["All", ...N.programs].forEach((n) => {
+      const cnt = n === "All" ? N.items.length : N.items.filter((a) => a.programs.includes(n)).length;
+      if (!cnt) return;
+      const b = el("button", { type: "button", className: n === newsSel ? "on" : "", textContent: `${n} (${cnt})` });
+      b.addEventListener("click", () => { newsSel = n; renderTab("news"); }); pk.appendChild(b);
+    });
+    const q = $("#newsSearch").value.trim().toLowerCase();
+    const rows = N.items.filter((a) => (newsSel === "All" || a.programs.includes(newsSel)) && (!q || a.title.toLowerCase().includes(q) || a.source.toLowerCase().includes(q)));
+    t.innerHTML = `<thead><tr><th>Date</th><th>Headline</th><th>Source</th></tr></thead><tbody>${rows.slice(0, 200).map((a) =>
+      `<tr><td class="date">${esc(a.date)}</td><td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>${a.official ? '<span class="official">official</span>' : ""}<br>${a.programs.map((p) => `<span class="tag">${esc(p)}</span>`).join("")}</td><td class="src">${esc(a.source)}</td></tr>`).join("") || '<tr><td colspan="3">No headlines match.</td></tr>'}</tbody>`;
+    $("#newsNote").textContent = `Updated ${new Date(N.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. Searches are set in pipeline/config.yaml (news:).`;
+  }
   let tvLoaded = "";
   function renderLive(force) {
     const sym = $("#tvSymbol").value.trim() || "TVC:USOIL";
@@ -547,7 +568,7 @@
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, live: () => renderLive(false) };
+  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, live: () => renderLive(false) };
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
@@ -556,7 +577,7 @@
     activeTab = tab;
     $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     $$(".tab").forEach((s) => s.classList.toggle("on", s.id === `tab-${tab}`));
-    $("#rangeBar").style.visibility = tab === "live" ? "hidden" : "visible";
+    $("#rangeBar").style.visibility = tab === "live" || tab === "news" ? "hidden" : "visible";
     history.replaceState(null, "", `#${tab}`);
     renderTab(tab);
   }
@@ -566,10 +587,14 @@
     $$("#rangeBar button").forEach((b) => b.addEventListener("click", () => {
       rangeDays = Number(b.dataset.range); $$("#rangeBar button").forEach((x) => x.classList.toggle("on", x === b)); renderTab(activeTab);
     }));
+    $$("[data-rinview]").forEach((b) => b.addEventListener("click", () => {
+      rinView = b.dataset.rinview; $$("[data-rinview]").forEach((x) => x.classList.toggle("on", x === b)); renderTab("rfs");
+    }));
     $$("[data-cotview]").forEach((b) => b.addEventListener("click", () => {
       cotView = b.dataset.cotview; $$("[data-cotview]").forEach((x) => x.classList.toggle("on", x === b)); renderTab("cot");
     }));
     $("#cotMarket").addEventListener("change", () => renderTab("cot"));
+    $("#newsSearch").addEventListener("input", () => renderTab("news"));
     $("#tvGo").addEventListener("click", () => renderLive(true));
     $("#tvSymbol").addEventListener("keydown", (e) => { if (e.key === "Enter") renderLive(true); });
     $("#themeBtn").addEventListener("click", () => {
@@ -582,7 +607,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");

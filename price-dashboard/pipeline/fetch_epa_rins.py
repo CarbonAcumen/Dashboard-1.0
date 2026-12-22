@@ -106,19 +106,32 @@ def main():
     finally:
         q.close()
 
-    # Weekly volume-weighted average price across vintages and QAP types.
+    # Current-year vintage only: a trade dated in 2026 counts only if it is a
+    # 2026 RIN (prior-year RINs trade at a different price). Volume-weighted
+    # across QAP types, by week ending Friday, plus a 4-week rolling VWAP
+    # (sum of value / sum of RINs over the last 4 weeks) to damp thin weeks.
     price["date"] = price["Price_Transfer_date"].map(qdate)
     price["d"] = price["Price_FUEL_CD"].map(dcode)
-    for c in ("Price_VWA_PRICE", "Price_TOTAL_RINS"):
+    for c in ("Price_VWA_PRICE", "Price_TOTAL_RINS", "Price_RIN_YEAR"):
         price[c] = pd.to_numeric(price[c], errors="coerce")
-    price = price.dropna(subset=["date", "Price_VWA_PRICE", "Price_TOTAL_RINS"])
-    price = price[price["Price_TOTAL_RINS"] > 0]
+    price = price.dropna(subset=["date", "Price_VWA_PRICE", "Price_TOTAL_RINS", "Price_RIN_YEAR"])
+    price = price[(price["Price_TOTAL_RINS"] > 0) & (price["Price_RIN_YEAR"] == price["date"].dt.year)]
     price["pv"] = price["Price_VWA_PRICE"] * price["Price_TOTAL_RINS"]
     price["date"] = price["date"].dt.to_period("W-FRI").dt.end_time.dt.normalize()  # week ending Friday
-    wk = price.groupby(["d", "date"], as_index=False)[["pv", "Price_TOTAL_RINS"]].sum()
-    wk["vwap"] = wk["pv"] / wk["Price_TOTAL_RINS"]
-    prices = {d: series_from_df(g, "date", "vwap") for d, g in wk.groupby("d") if d in want}
-    volumes = {d: series_from_df(g, "date", "Price_TOTAL_RINS") for d, g in wk.groupby("d") if d in want}
+    prices, prices_4w, volumes = {}, {}, {}
+    for d, g in price.groupby("d"):
+        if d not in want:
+            continue
+        w = g.groupby("date")[["pv", "Price_TOTAL_RINS"]].sum()
+        w = w.reindex(pd.date_range(w.index.min(), w.index.max(), freq="W-FRI"), fill_value=0)
+        # Restart the 4-week window each January so it never mixes vintages.
+        r = w.groupby(w.index.year).transform(lambda x: x.rolling(4, min_periods=1).sum())
+        w["vwap"] = w["pv"] / w["Price_TOTAL_RINS"].where(w["Price_TOTAL_RINS"] > 0)
+        w["vwap4"] = r["pv"] / r["Price_TOTAL_RINS"].where(r["Price_TOTAL_RINS"] > 0)
+        w = w.reset_index().rename(columns={"index": "date"})
+        prices[d] = series_from_df(w, "date", "vwap")
+        prices_4w[d] = series_from_df(w, "date", "vwap4")
+        volumes[d] = series_from_df(w[w["Price_TOTAL_RINS"] > 0], "date", "Price_TOTAL_RINS")
 
     # Monthly RIN generation by D-code.
     gen["d"] = gen["Generation_FUEL_CODE"].map(dcode)
@@ -144,9 +157,9 @@ def main():
 
     write_json("epa_rins", {
         "source": "EPA EMTS public data (edap.epa.gov)",
-        "units": {"price": "$/RIN, volume-weighted, week ending Friday", "volume": "RINs traded/week",
+        "units": {"price": "$/RIN, current-year vintage, volume-weighted, week ending Friday; price_4w = 4-week rolling VWAP", "volume": "RINs traded/week",
                   "generation": "RINs generated/month"},
-        "price": prices, "volume": volumes, "generation": generation, "available": available,
+        "price": prices, "price_4w": prices_4w, "volume": volumes, "generation": generation, "available": available,
     })
 
 
