@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuels &amp; Carbon Markets Dashboard</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>.btn-link{display:inline-block;padding:5px 10px;border:1px solid var(--border);border-radius:6px;color:var(--text-primary);text-decoration:none;background:var(--surface-1)}.btn-link:hover{border-color:var(--text-secondary)}</style>
+<script>try{const t=localStorage.getItem("pd-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div>
+      <h1>Fuels &amp; Carbon Markets</h1>
+      <p class="sub" id="asof">Loading data…</p>
+    </div>
+    <div class="top-actions">
+      <button id="themeBtn" class="ghost" type="button" aria-label="Toggle light or dark theme">Theme</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="futures">Futures &amp; spreads</button>
+    <button role="tab" data-tab="equities">Equities</button>
+    <button role="tab" data-tab="rfs">RFS &amp; RINs</button>
+    <button role="tab" data-tab="programs">Clean Fuel Programs</button>
+    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
+    <button role="tab" data-tab="fundamentals">Fundamentals</button>
+    <button role="tab" data-tab="live">Live charts</button>
+  </nav>
+
+  <div class="filters" id="rangeBar" role="group" aria-label="Time range">
+    <span class="filter-label">Range</span>
+    <button data-range="90">3M</button>
+    <button data-range="182">6M</button>
+    <button data-range="365" class="on">1Y</button>
+    <button data-range="1095">3Y</button>
+    <button data-range="1826">5Y</button>
+    <button data-range="0">All</button>
+  </div>
+
+  <main>
+    <section id="tab-overview" class="tab on">
+      <div class="tiles" id="tiles"></div>
+      <h2>COT screener <span class="muted">speculator net positions (managed money; leveraged funds for financials), latest report</span></h2>
+      <div class="table-wrap"><table id="cotScreener" class="data"></table></div>
+    </section>
+
+    <section id="tab-futures" class="tab">
+      <h2>Front-month futures <span class="muted">Yahoo Finance continuous contracts, daily settle</span></h2>
+      <div class="grid" id="futGrid"></div>
+      <h2>Spreads</h2>
+      <div class="grid" id="spreadGrid"></div>
+      <h2>RIN spreads <span class="muted">EPA weekly average prices, and ICE futures for the same contract month, $/RIN</span></h2>
+      <div class="grid" id="rinSpreadGrid"></div>
+    </section>
+
+    <section id="tab-equities" class="tab">
+      <h2>Relative performance <span class="muted">indexed to 100 at start of range</span></h2>
+      <div class="row-controls" id="eqPicker"></div>
+      <div class="card"><div class="chart tall" id="eqIndexed"></div><div class="legend" id="eqLegend"></div></div>
+      <h2>Prices</h2>
+      <div class="grid" id="eqGrid"></div>
+      <div class="note" style="margin-top:20px"><strong>CFTC positioning for these companies:</strong> the CFTC only reports positions in futures, and no single-stock futures trade in the US any more, so there is no CFTC data for VLO, DAR and the rest. The Positioning tab has CFTC positioning (with notional $) for the S&amp;P 500, Nasdaq, Dow, Russell and VIX futures, which is the closest CFTC read on equity sentiment.</div>
+    </section>
+
+    <section id="tab-rfs" class="tab">
+      <h2>RIN prices by D-code <span class="muted">EPA EMTS, $/RIN, volume-weighted by week</span></h2>
+      <div class="card"><div class="chart tall" id="rinPrice"></div><div class="legend" id="rinLegend"></div></div>
+      <div class="row-controls" id="genPicker" role="group" aria-label="D-code"></div>
+      <div class="two">
+        <div>
+          <h2>Gross vs net RIN generation <span class="muted">million RINs per month, by production month</span></h2>
+          <div class="card"><div class="chart" id="rinGen"></div><div class="legend" id="rinGenLegend"></div></div>
+        </div>
+        <div>
+          <h2>RIN separations <span class="muted">million RINs per month, proxy for RINs entering the market</span></h2>
+          <div class="card"><div class="chart" id="rinSep"></div><div class="legend" id="rinSepLegend"></div></div>
+        </div>
+      </div>
+      <h2>RIN retirements <span class="muted">million RINs per month</span></h2>
+      <div class="card"><div class="chart" id="rinRet"></div><div class="legend" id="rinRetLegend"></div></div>
+      <p class="muted small" id="rinFlowNote"></p>
+      <h2>By RIN year <span class="muted">running totals from EPA's latest files for the D-code picked above, million RINs</span></h2>
+      <div class="table-wrap"><table id="rinVintage" class="data"></table></div>
+      <h2>RINs available by vintage <span class="muted">EMTS: generated minus retired, million RINs</span></h2>
+      <div class="table-wrap"><table id="rinAvail" class="data"></table></div>
+      <div id="iceRinBlock"></div>
+      <div id="manualBlock"></div>
+    </section>
+
+    <section id="tab-programs" class="tab">
+      <h2>Credit prices by program <span class="muted">CA, OR, WA weekly; BC, Canada monthly; $/t (BC and Canada in C$/t)</span></h2>
+      <div class="card"><div class="chart tall" id="progPrice"></div><div class="legend" id="progPriceLegend"></div></div>
+      <h2>Bank / deficit ratio <span class="muted">quarters of deficits the credit bank could cover (bank ÷ average quarterly deficits, trailing 4 quarters)</span></h2>
+      <div class="card"><div class="chart" id="bankRatio"></div><div class="legend" id="bankRatioLegend"></div></div>
+      <p class="muted small" id="bankNote"></p>
+      <div class="two">
+        <div>
+          <h2>California LCFS credit price <span class="muted">CARB weekly average, $/t</span></h2>
+          <div class="card"><div class="chart" id="lcfsPrice"></div><div class="legend" id="lcfsLegend"></div></div>
+        </div>
+        <div id="iceLcfsBlock"></div>
+      </div>
+      <div class="row-controls" id="progPicker" role="group" aria-label="Program"></div>
+      <div id="progBody"></div>
+    </section>
+
+    <section id="tab-cot" class="tab">
+      <div class="row-controls">
+        <label for="cotMarket">Market</label>
+        <select id="cotMarket"></select>
+        <span class="seg" role="group" aria-label="Show">
+          <button data-cotview="net" class="on">Net</button>
+          <button data-cotview="long">Long</button>
+          <button data-cotview="short">Short</button>
+          <button data-cotview="notional" hidden>Notional $</button>
+        </span>
+      </div>
+      <h2 id="cotTitle">Net positions by trader group <span class="muted">contracts</span></h2>
+      <div class="card"><div class="chart tall" id="cotChart"></div><div class="legend" id="cotLegend"></div></div>
+      <h2>Open interest <span class="muted">contracts</span></h2>
+      <div class="card"><div class="chart short" id="oiChart"></div></div>
+      <h2>Latest report</h2>
+      <div class="table-wrap"><table id="cotTable" class="data"></table></div>
+    </section>
+
+    <section id="tab-fundamentals" class="tab">
+      <h2>EIA weekly fundamentals <span class="muted">United States</span></h2>
+      <div class="grid" id="eiaGrid"></div>
+      <h2>California refineries <span class="muted">CEC Weekly Fuels Watch, thousand barrels (production per week; stocks at week end)</span></h2>
+      <div class="grid" id="cecGrid"></div>
+    </section>
+
+    <section id="tab-live" class="tab">
+      <p class="note">TradingView's free embedded chart can't show CME, NYMEX or CBOT futures (CL, HO, RB, ZL...). Those exchanges don't license their data to embedded widgets, so they show "only available on TradingView". Use the quick picks below. For your real-time futures with your subscription, use the "Open on TradingView" button.</p>
+      <div class="row-controls">
+        <label for="tvSymbol">TradingView symbol</label>
+        <input id="tvSymbol" value="TVC:USOIL" spellcheck="false">
+        <button id="tvGo" type="button">Load</button>
+        <a id="tvOpen" class="btn-link" href="https://www.tradingview.com/chart/?symbol=NYMEX%3AHO1%21" target="_blank" rel="noopener">Open on TradingView ↗</a>
+      </div>
+      <div class="row-controls" id="tvPicks">
+        <span class="muted">Quick picks:</span>
+        <button type="button" data-sym="TVC:USOIL">WTI (TVC)</button>
+        <button type="button" data-sym="TVC:UKOIL">Brent (TVC)</button>
+        <button type="button" data-sym="NYSE:VLO">VLO</button>
+        <button type="button" data-sym="NYSE:MPC">MPC</button>
+        <button type="button" data-sym="NYSE:PSX">PSX</button>
+        <button type="button" data-sym="NYSE:DAR">DAR</button>
+        <button type="button" data-sym="NYSE:ADM">ADM</button>
+        <button type="button" data-sym="AMEX:XLE">XLE</button>
+      </div>
+      <div class="card tv"><div id="tvChart" class="tv-holder"></div></div>
+      <p class="muted small">The embedded chart shows TradingView's public feed and does not use your subscription. Open on TradingView opens the same symbol (or any NYMEX/CBOT futures you type, e.g. NYMEX:HO1!, CBOT:ZL1!) in your own TradingView account.</p>
+    </section>
+  </main>
+
+  <footer class="foot" id="sources"></footer>
+</div>
+<script src="assets/lightweight-charts.standalone.production.js"></script>
+<script src="assets/app.js"></script>
+<script>
+  // Live charts tab: quick picks + "Open on TradingView" link that follows the symbol box.
+  (function () {
+    var box = document.getElementById("tvSymbol"), go = document.getElementById("tvGo"), open = document.getElementById("tvOpen");
+    function sync() { open.href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(box.value.trim() || "NYMEX:HO1!"); }
+    box.addEventListener("input", sync); sync();
+    document.querySelectorAll("#tvPicks [data-sym]").forEach(function (b) {
+      b.addEventListener("click", function () { box.value = b.getAttribute("data-sym"); sync(); go.click(); });
+    });
+  })();
+</script>
+</body>
+</html>
