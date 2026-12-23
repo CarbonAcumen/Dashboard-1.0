@@ -111,7 +111,7 @@
       <span class="chg ${chg > 0 ? "up" : chg < 0 ? "down" : ""}">${signed(chg, digits)}${pct != null ? ` (${signed(pct, 1)}%)` : ""}</span></span></div>
       <div class="chart"></div><div class="muted small">${l ? "as of " + l[0] : "no data"}</div>`;
     grid.appendChild(card);
-    if (data.length) { const c = makeChart($(".chart", card)); addLine(c, toLine(data), series(1)); fit(c); }
+    if (data.length) { const c = makeChart($(".chart", card)); addLine(c, toLine(data), series(1), { priceFormat: { type: "custom", minMove: digits ? Math.pow(10, -digits) : 1, formatter: (v) => fmt(v, digits) } }); fit(c); }
   }
 
   function noData(target, what, how) {
@@ -284,8 +284,56 @@
       fit(c); liveLegend(c, $(".legend", w), leg, items[0].units === "$/t" ? 2 : 4);
     });
   }
+  /* ---------- RFS & RINs (layout of the Carbon Acumen RFS RIN Generation Update) ---------- */
+  const ICE_RIN = [["D3", "https://www.ice.com/products/82471475/Biofuel-Outright-D3-RINs-OPIS-Current-Year-Future/data"],
+    ["D4", "https://www.ice.com/products/69732298/Biofuel-Outright-D4-RINS-OPIS-Future/data"],
+    ["D5", "https://www.ice.com/products/82471476/Biofuel-Outright-D5-RINs-OPIS-Current-Year-Future/data"],
+    ["D6", "https://www.ice.com/products/68361253/Biofuel-Outright-D6-RINs-OPIS-Future/data"]];
+  const MRIN = (v) => v / 1e6;
+  const BRIN = (v) => v / 1e9;
+  const mon = (d) => new Date(d + "T00:00:00Z").toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  const DCOL = { D7: () => neutral(), D3: () => series(8), D4: () => series(6), D5: () => series(3), D6: () => series(4) };
+  const SRC_COL = { "CNG/RNG": 8, LNG: 1, "Cellulosic ethanol & other": 4, "Renewable diesel": 1, Biodiesel: 6, "Jet (SAF)": 3, Imports: 2, Naphtha: 3,
+    Ethanol: 4, "RD + biodiesel": 6, "Renewable gasoline": 2 };
+  const srcColor = (n) => SRC_COL[n] ? series(SRC_COL[n]) : neutral();
+  function sumMaps(list) { const m = new Map(); list.forEach((arr) => (arr || []).forEach(([d, v]) => m.set(d, (m.get(d) || 0) + (v || 0)))); return [...m.entries()].sort(); }
+  const genTotal = (G, d) => sumMaps(Object.values(G[d] || {}));
+  const sinceY = (arr, y) => (arr || []).filter(([d]) => d >= `${y}`);
+  const lastN = (arr, n) => (arr || []).slice(-n);
+  function byQuarterMonth(arr, fromY) {        // [[month-end, v]] -> groups 1st/2nd/3rd month of quarter, keyed by quarter end
+    const g = [new Map(), new Map(), new Map()];
+    sinceY(arr, fromY).forEach(([d, v]) => {
+      const y = +d.slice(0, 4), m = +d.slice(5, 7), q = Math.floor((m - 1) / 3);
+      const qe = new Date(Date.UTC(y, q * 3 + 3, 0)).toISOString().slice(0, 10);
+      g[(m - 1) % 3].set(qe, v);
+    });
+    return ["1st month", "2nd month", "3rd month"].map((name, i) => ({ name, data: [...g[i].entries()].sort() }));
+  }
+  const QM_COLORS = () => [series(6), series(1), series(8)];
+  const valAt = (arr, d) => (arr || []).find(([x]) => x === d)?.[1];
+  const pctChg = (a, b) => (a != null && b ? (a / b - 1) * 100 : null);
+  // Year-to-date sum through month `m` (1-12) of year y.
+  const ytd = (arr, y, m) => (arr || []).filter(([d]) => +d.slice(0, 4) === y && +d.slice(5, 7) <= m).reduce((s, [, v]) => s + (v || 0), 0);
+  const ttm = (arr, endD) => { const e = new Date(endD + "T00:00:00Z"); const s = new Date(Date.UTC(e.getUTCFullYear() - 1, e.getUTCMonth() + 1, 0)).toISOString().slice(0, 10); return (arr || []).filter(([d]) => d > s && d <= endD).reduce((a, [, v]) => a + (v || 0), 0); };
+  // Finalized RVO (EPA "projected volume obligation") by D-code: D3 = cellulosic, D4+D5 = advanced − cellulosic, D6 = renewable − advanced.
+  function rvoFor(y, d) {
+    const r = D.rfs?.rvo.find((x) => x.year === +y)?.projected; if (!r || r.cellulosic == null) return null;
+    if (d === "D3") return r.cellulosic;
+    if (d === "D4" || d === "D5" || d === "D4+D5") return r.advanced - r.cellulosic;
+    if (d === "D6") return r.renewable - r.advanced;
+    if (d === "D4+D5+D6") return r.renewable - r.cellulosic;
+    return null;
+  }
+  // Bars and a line on one axis (same units), e.g. reported vs projected.
+  function barsLine(box, bars, lines, dp = 0) {
+    const c = makeChart($(".chart", box)); const leg = [];
+    bars.forEach((b) => { const d = toLine(b.data); leg.push({ name: b.name, color: b.color, s: addBars(c, d, b.color, { priceFormat: numFmt(dp), lastValueVisible: false }), data: d }); });
+    lines.forEach((l) => { const d = toLine(l.data); leg.push({ name: l.name, color: l.color, s: addLine(c, d, l.color, { priceFormat: numFmt(dp), lastValueVisible: false, pointMarkersVisible: d.length < 40, ...(l.extra || {}) }), data: d }); });
+    fit(c); liveLegend(c, $(".legend", box), leg, dp);
+  }
+
   function renderRfs() {
-    const R = D.epa_rins, F = D.epa_rin_flows;
+    const R = D.epa_rins, F = D.epa_rin_flows, S = D.rfs;
     if (R) {
       const c = makeChart($("#rinPrice")); const leg = [];
       const P = rinP();
@@ -294,43 +342,16 @@
         leg.push({ name: k, color, s: addLine(c, data, color), data });
       });
       fit(c); liveLegend(c, $("#rinLegend"), leg, 3);
-      const vint = [...new Set(R.available.map((a) => a.vintage))].sort().slice(-3).reverse();
-      const codes = ["D3", "D4", "D5", "D6"];
-      const at = (v, d) => R.available.find((a) => a.vintage === v && a.d === d);
-      $("#rinAvail").innerHTML = `<thead><tr><th>Vintage</th>${codes.map((d) => `<th>${d} generated</th><th>${d} available</th>`).join("")}</tr></thead><tbody>${vint.map((v) =>
-        `<tr><td>${v}</td>${codes.map((d) => { const a = at(v, d); return `<td>${a ? fmt(a.generated / 1e6, 0) : "–"}</td><td>${a ? fmt(a.available / 1e6, 0) : "–"}</td>`; }).join("")}</tr>`).join("")}</tbody>`;
     } else {
       noData($("#rinPrice").parentElement, "EPA RIN", "Run <code>python pipeline/run_all.py fetch_epa_rins</code>.");
     }
-    if (F) {
-      const codes = Object.keys(F.gross).sort();
-      if (!codes.includes(genCode)) genCode = codes.includes("D6") ? "D6" : codes[0];
-      const gp = $("#genPicker"); gp.innerHTML = `<span class="muted">D-code:</span>`;
-      codes.forEach((k) => {
-        const b = el("button", { type: "button", className: k === genCode ? "on" : "", textContent: k });
-        b.addEventListener("click", () => { genCode = k; renderTab("rfs"); }); gp.appendChild(b);
-      });
-      const pair = (id, legId, defs) => {
-        const c = makeChart($(id)); const leg = [];
-        defs.forEach(([name, arr, color, bars]) => {
-          const data = mLine(arr); if (!data.length) return;
-          const s = bars ? addBars(c, data, color, { priceFormat: mFmt }) : addLine(c, data, color, { priceFormat: mFmt });
-          leg.push({ name, color, s, data });
-        });
-        fit(c); liveLegend(c, $(legId), leg, 0);
-      };
-      pair("#rinGen", "#rinGenLegend", [["Gross generation", F.gross[genCode], series(1), true], ["Net generation", F.net[genCode], series(2)]]);
-      pair("#rinSep", "#rinSepLegend", [["All separations", F.separated[genCode], series(3), true], ["of which exports", F.separated_export[genCode], series(4)]]);
-      pair("#rinRet", "#rinRetLegend", [["Retired for compliance", F.retired_compliance[genCode], series(5), true], ["Other retirements", F.retired_other[genCode], series(2)]]);
-      $("#rinFlowNote").innerHTML = `Net generation = gross generation − RINs separated on export − RINs retired for non-compliance reasons (spills, invalid RINs, non-transport use, volume corrections). Separations and retirements are published as running totals per RIN year, so each month here is that month's file minus the previous month's. Latest production month (${F.partial_month}) is still being reported and will be revised up. Files as of ${F.as_of.generation}. <a href="https://www.epa.gov/fuels-registration-reporting-and-compliance-help/spreadsheet-rin-generation-and-renewable-fuel" target="_blank" rel="noopener">EPA source</a>`;
-      const yrs = [...new Set(F.vintage.map((v) => v.year))].sort().reverse();
-      const vat = (y) => F.vintage.find((v) => v.year === y && v.d === genCode) || {};
-      const cell = (x) => x != null ? fmt(M(x), 0) : "–";
-      $("#rinVintage").innerHTML = `<thead><tr><th>${genCode} by RIN year</th><th>Generated</th><th>Separated</th><th>Retired</th><th>Separated, not yet retired</th><th>Generated, not yet separated</th></tr></thead><tbody>${yrs.map((y) => {
-        const v = vat(y); return `<tr><td>${y}</td><td>${cell(v.generated)}</td><td>${cell(v.separated)}</td><td>${cell(v.retired)}</td><td>${v.separated != null && v.retired != null ? cell(v.separated - v.retired) : "–"}</td><td>${v.generated != null && v.separated != null ? cell(v.generated - v.separated) : "–"}</td></tr>`; }).join("")}</tbody>`;
-    } else {
-      noData($("#rinGen").parentElement, "RIN generation", "Run <code>python pipeline/run_all.py fetch_rin_flows</code>.");
-    }
+    $("#iceRinLinks").innerHTML = `<span class="muted">ICE RIN futures:</span> ${ICE_RIN.map(([d, u]) => `<a href="${u}" target="_blank" rel="noopener">${d} RINs (OPIS) ↗</a>`).join(" · ")}`;
+
+    const body = $("#rfsReport"); body.innerHTML = "";
+    if (S && S.generation) rfsReport(body, S, F);
+    else noData(body, "RFS generation and holdings", "Run <code>python pipeline/run_all.py fetch_rfs</code>.");
+    if (S && S.rvo) rvoSections(body, S);
+    rinTables(R, F);
     iceCards($("#iceRinBlock"), (n) => /RIN/.test(n), "ICE RIN futures");
     const mb = $("#manualBlock"); mb.innerHTML = "";
     const items = D.manual?.items || [];
@@ -339,6 +360,203 @@
       const g = el("div", { className: "grid" }); mb.appendChild(g);
       items.forEach((i) => miniChart(g, i.name, i.series, "", 2));
     }
+  }
+
+  function rfsReport(body, S, F) {
+    const G = S.generation;
+    const tot = {}; ["D7", "D3", "D4", "D5", "D6"].forEach((d) => { tot[d] = genTotal(G, d); });
+    const lastM = tot.D6.at(-1)?.[0]; if (!lastM) return;
+    const Y = +lastM.slice(0, 4), M = +lastM.slice(5, 7);
+    const prevM = tot.D6.at(-2)?.[0];
+    const yoyM = `${Y - 1}-${lastM.slice(5)}`.replace(/-02-29$/, "-02-28");
+    const all = sumMaps(Object.values(tot)), nonD6 = sumMaps(["D7", "D3", "D4", "D5"].map((d) => tot[d]));
+    const partial = F?.partial_month === lastM;
+    body.appendChild(el("div", { className: "rhead" }, `<span class="brand">CARBON ACUMEN</span><span>RFS RIN Generation Update (${mon(lastM)})</span>`));
+
+    // 1. Gross RIN generation
+    const from13 = lastN(tot.D6, 13)[0][0];
+    const g13 = (d) => ({ name: d, data: tot[d].filter(([x]) => x >= from13) });
+    let [a, b] = section(body, "Gross RIN Generation",
+      `Gross RIN generation was <b>${fmt(BRIN(valAt(all, lastM)), 3)} billion RINs</b> in ${mon(lastM)}, vs ${fmt(BRIN(valAt(all, prevM)), 3)} billion in ${mon(prevM)} and ${fmt(BRIN(valAt(all, yoyM)), 3)} billion a year earlier. Non-D6 generation was ${fmt(MRIN(valAt(nonD6, lastM)), 0)} million RINs (${fmt(MRIN(valAt(nonD6, prevM)), 0)} million the month before).${partial ? ` <i>${mon(lastM)} is still being reported and will be revised up.</i>` : ""}`,
+      ["Monthly RIN Generation (million RINs)", "Monthly Non-D6 RIN Generation (million RINs)"]);
+    stackedBars(a, ["D6", "D4", "D5", "D3", "D7"].map(g13), ["D6", "D4", "D5", "D3", "D7"].map((d) => DCOL[d]()), MRIN);
+    stackedBars(b, ["D4", "D5", "D3", "D7"].map(g13), ["D4", "D5", "D3", "D7"].map((d) => DCOL[d]()), MRIN);
+
+    // 2-5. Each D-code: monthly by source, quarterly by month of quarter
+    const startY = Y - 5;
+    const ORDER = { D3: ["CNG/RNG", "LNG", "Cellulosic ethanol & other"], D4: ["Renewable diesel", "Biodiesel", "Jet (SAF)", "Imports", "Other"],
+      D5: ["Naphtha", "Renewable diesel", "Ethanol", "Other"], D6: ["Ethanol", "RD + biodiesel", "Renewable gasoline", "Other"] };
+    ["D3", "D4", "D5", "D6"].forEach((d) => {
+      const srcs = ORDER[d].filter((n) => G[d]?.[n]).map((n) => ({ name: n, data: sinceY(G[d][n], startY) }));
+      const t = tot[d];
+      const cm = partial ? prevM : lastM, CM = +cm.slice(5, 7), CY = +cm.slice(0, 4);
+      const q = Math.floor((CM - 1) / 3), mInQ = (CM - 1) % 3 + 1;
+      // Quarter-to-date vs the same months a year earlier
+      const qtd = (y) => t.filter(([x]) => +x.slice(0, 4) === y && Math.floor((+x.slice(5, 7) - 1) / 3) === q).reduce((s, [, v]) => s + v, 0);
+      const now = t.filter(([x]) => +x.slice(0, 4) === CY && Math.floor((+x.slice(5, 7) - 1) / 3) === q && x <= cm).reduce((s, [, v]) => s + v, 0);
+      const ago = t.filter(([x]) => +x.slice(0, 4) === CY - 1 && Math.floor((+x.slice(5, 7) - 1) / 3) === q && (+x.slice(5, 7) - 1) % 3 < mInQ).reduce((s, [, v]) => s + v, 0);
+      const imp = d === "D4" ? valAt(G.D4?.Imports, lastM) : null;
+      const top = srcs.map((s) => [s.name, valAt(s.data, lastM) || 0]).sort((x, y) => y[1] - x[1])[0];
+      [a, b] = section(body, `${d} Monthly &amp; Quarterly RIN Generation`,
+        `${d} RIN generation was <b>${fmt(MRIN(valAt(t, lastM)), 0)} million RINs</b> in ${mon(lastM)} (${fmt(MRIN(valAt(t, prevM)), 0)} million in ${mon(prevM)}), led by ${top ? top[0] : "–"}${partial ? " (still being reported)" : ""}. Q${q + 1}-${CY} through ${mon(cm)} (${mInQ} month${mInQ > 1 ? "s" : ""}) is ${fmt(MRIN(now), 0)} million RINs, ${ago ? `${signed(pctChg(now, ago), 0)}% vs the same months of Q${q + 1}-${CY - 1}` : "no prior-year comparison"}.${imp != null ? ` Imports generated ${fmt(MRIN(imp), 0)} million D4 RINs.` : ""}`,
+        [`${d} Monthly RIN Generation by Source (million RINs)`, `${d} Quarterly RIN Generation by Month (million RINs)`]);
+      stackedBars(a, srcs, srcs.map((s) => srcColor(s.name)), MRIN);
+      stackedBars(b, byQuarterMonth(t, startY), QM_COLORS(), MRIN);
+    });
+
+    if (F) rfsRetirements(body, F, Y, M, lastM);
+    if (S.holdings?.length) rfsHoldings(body, S);
+  }
+
+  function rfsRetirements(body, F, Y0, M0, lastGen) {
+    // Exports & other = RINs separated on export + RINs retired for non-compliance reasons, by month.
+    const ex = (d) => F.separated_export?.[d] || [], ot = (d) => F.retired_other?.[d] || [];
+    const lastM = (F.separated_export?.D6 || []).at(-1)?.[0] || lastGen;
+    const Y = +lastM.slice(0, 4), M = +lastM.slice(5, 7);
+    const codes = ["D3", "D4", "D5", "D6", "D7"].filter((d) => F.gross?.[d]);
+    const years = [...new Set((F.gross.D6 || []).map(([d]) => +d.slice(0, 4)))].filter((y) => y >= Y - 9).sort();
+    const yd = (y) => `${y}-12-31`;
+    const ytdRet = (d, y) => ytd(ex(d), y, M) + ytd(ot(d), y, M);
+    const grpYtd = codes.map((d) => ({ name: d, data: years.map((y) => [yd(y), ytdRet(d, y)]) }));
+    const totNow = codes.reduce((s, d) => s + ytdRet(d, Y), 0), totAgo = codes.reduce((s, d) => s + ytdRet(d, Y - 1), 0);
+    const d45 = (y) => ytdRet("D4", y) + ytdRet("D5", y);
+    const pctLines = [["Total", codes], ["D3", ["D3"]], ["D4", ["D4"]], ["D5", ["D5"]], ["D6", ["D6"]]].map(([n, cs], i) => ({
+      name: n, color: n === "Total" ? series(1) : DCOL[n](),
+      data: years.map((y) => { const g = cs.reduce((s, d) => s + ytd(F.gross[d], y, M), 0); return [yd(y), g ? +(cs.reduce((s, d) => s + ytdRet(d, y), 0) / g * 100).toFixed(2) : null]; }).filter(([, v]) => v != null),
+    }));
+    const thru = new Date(Date.UTC(2000, M - 1, 1)).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+    let [a, b] = section(body, "YTD Current Year RIN Retirements",
+      `Year-to-date (Jan–${thru}) RINs removed for exports and other non-compliance reasons total <b>${fmt(BRIN(totNow), 3)} billion</b> in ${Y}, ${signed(pctChg(totNow, totAgo), 0)}% YoY, with D4+D5 ${signed(pctChg(d45(Y), d45(Y - 1)), 0)}%, D3 ${signed(pctChg(ytdRet("D3", Y), ytdRet("D3", Y - 1)), 0)}% and D6 ${signed(pctChg(ytdRet("D6", Y), ytdRet("D6", Y - 1)), 0)}%. <i>Counted here: RINs separated on export (separation code 50) plus RINs retired for non-compliance reasons (exported fuel, spills, invalid RINs, volume corrections and similar), all vintages, by transaction month.</i>`,
+      [`YTD (Jan–${thru}) RIN Retirements, Exports &amp; Other (million RINs)`, `Exports &amp; Other as % of YTD Generation`]);
+    stackedBars(a, grpYtd, grpYtd.map((g) => DCOL[g.name]()), MRIN);
+    linesChart(b, pctLines, 1, { timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => String(typeof t === "string" ? t.slice(0, 4) : t.year) } });
+
+    // Monthly and YTD for D3 and for D4+D5, split exports / other.
+    [["D3", ["D3"]], ["D4+D5", ["D4", "D5"]]].forEach(([name, cs]) => {
+      const exS = sumMaps(cs.map(ex)), otS = sumMaps(cs.map(ot));
+      const lastV = (valAt(exS, lastM) || 0) + (valAt(otS, lastM) || 0);
+      const nowY = ytd(exS, Y, M) + ytd(otS, Y, M), agoY = ytd(exS, Y - 1, M) + ytd(otS, Y - 1, M);
+      [a, b] = section(body, `Monthly &amp; YTD ${name} RIN Retirements`,
+        `${name} RINs retired for exports and other reasons were <b>${fmt(MRIN(lastV), 1)} million</b> in ${mon(lastM)} (separated on export ${fmt(MRIN(valAt(exS, lastM) || 0), 1)} million, non-compliance retirements ${fmt(MRIN(valAt(otS, lastM) || 0), 1)} million), bringing the ${Y} YTD total to ${fmt(MRIN(nowY), 0)} million vs ${fmt(MRIN(agoY), 0)} million through ${thru} ${Y - 1} (${signed(pctChg(nowY, agoY), 0)}%).`,
+        [`Monthly ${name} RIN Retirements, Exports &amp; Other (million RINs)`, `YTD (Jan–${thru}) ${name} RIN Retirements (million RINs)`]);
+      stackedBars(a, [{ name: "Separated on export", data: sinceY(exS, Y - 2) }, { name: "Retired, non-compliance", data: sinceY(otS, Y - 2) }], [series(2), series(1)], MRIN, 1);
+      stackedBars(b, [{ name: "Separated on export", data: years.map((y) => [yd(y), ytd(exS, y, M)]) }, { name: "Retired, non-compliance", data: years.map((y) => [yd(y), ytd(otS, y, M)]) }], [series(2), series(1)], MRIN);
+    });
+  }
+
+  function rfsHoldings(body, S) {
+    const H = S.holdings;
+    const lastD = H.reduce((m, h) => (h.data.at(-1)?.[0] > m ? h.data.at(-1)[0] : m), "");
+    const Y = +lastD.slice(0, 4);
+    const from = `${Y - 1}-12-01`;
+    const pick = (grp, ds, vin) => sumMaps(H.filter((h) => h.group === grp && ds.includes(h.d) && h.vintage === vin).map((h) => h.data.filter(([d]) => d >= from)));
+    const block = (name, ds, rvoKey) => {
+      const opNow = pick("Obligated Party", ds, Y), opPrev = pick("Obligated Party", ds, Y - 1);
+      const roNow = pick("RIN Owner", ds, Y), roPrev = pick("RIN Owner", ds, Y - 1);
+      const rv = rvoFor(Y, rvoKey);
+      const addM = opNow.length > 1 ? opNow.at(-1)[1] - opNow.at(-2)[1] : null;
+      const avgAdd = opNow.length > 1 ? (opNow.at(-1)[1] - (opNow.find(([d]) => d.startsWith(`${Y}-01`))?.[1] || 0)) / Math.max(1, opNow.filter(([d]) => d.startsWith(`${Y}`)).length - 1) : null;
+      const [a, b] = section(body, `${name} RIN Holdings: Obligated Parties vs RIN Owners`,
+        `Obligated parties (OPs) held <b>${fmt(BRIN(opNow.at(-1)?.[1] || 0), 2)} billion</b> ${Y} ${name} RINs at ${mon(lastD)}, adding ${fmt(MRIN(addM), 0)} million in the latest month (average ${fmt(MRIN(avgAdd), 0)} million a month this year), plus ${fmt(MRIN(opPrev.at(-1)?.[1] || 0), 0)} million ${Y - 1} RINs still held. RIN owners (non-obligated) held ${fmt(MRIN((roNow.at(-1)?.[1] || 0) + (roPrev.at(-1)?.[1] || 0)), 0)} million.${rv ? ` The ${Y} finalized RVO for ${rvoKey} is ${fmt(BRIN(rv), 2)} billion RINs.` : ""}`,
+        [`Obligated Party ${name} RIN Holdings (${name === "D3" ? "million" : "billion"} RINs)`, `${name} RIN Holdings by RIN Owner (${name === "D3" ? "million" : "billion"} RINs)`]);
+      const sc = name === "D3" ? MRIN : BRIN, dp = name === "D3" ? 0 : 2;
+      const span = opNow.length ? [opPrev[0]?.[0] || opNow[0][0], opNow.at(-1)[0]] : [];
+      const rvoLine = rv && span.length ? [{ name: `${Y} finalized RVO (${rvoKey})`, data: [[span[0], sc(rv)], [span[1], sc(rv)]], color: neutral(), extra: { lineStyle: 2, lineWidth: 2, pointMarkersVisible: false } }] : [];
+      linesChart(a, [{ name: `${Y - 1} ${name}`, data: opPrev.map(([d, v]) => [d, sc(v)]), color: series(2) }, { name: `${Y} ${name}`, data: opNow.map(([d, v]) => [d, sc(v)]), color: series(4) }, ...rvoLine], dp);
+      stackedBars(b, [{ name: `${Y} ${name}`, data: roNow }, { name: `${Y - 1} ${name}`, data: roPrev }], [series(4), series(2)], sc, dp);
+    };
+    block("D3", ["D3"], "D3");
+    block("D4, D5, D6", ["D4", "D5", "D6"], "D4+D5+D6");
+  }
+
+  function rvoSections(body, S) {
+    const V = S.rvo_volume.filter((r) => r.year >= 2010), Rv = S.rvo, Df = S.deficits;
+    const yd = (y) => `${y}-12-31`;
+    const B = (v) => v == null ? null : v / 1e9;
+    const tf = { timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => String(typeof t === "string" ? t.slice(0, 4) : t.year) } };
+    body.appendChild(el("div", { className: "rhead" }, `<span class="brand">CARBON ACUMEN</span><span>RFS Compliance: EPA Reported Volumes</span>`));
+
+    // Obligated fuel vs projected volume (EPA RVO table 1)
+    const lastRep = [...V].reverse().find((r) => r.obligated != null);
+    let [a, b] = section(body, "Obligated Fuel vs Projected Volume",
+      `For ${lastRep.year}, refiners and importers reported <b>${fmt(B(lastRep.obligated), 1)} billion gallons</b> of obligated gasoline and diesel and ${fmt(B(lastRep.exempted), 1)} billion gallons exempted, ${fmt(B(lastRep.reported_total), 1)} billion in all, against EPA's projection of ${fmt(B(lastRep.projected_use), 1)} billion gallons. EPA projects ${V.filter((r) => r.year > lastRep.year).map((r) => `${fmt(B(r.projected_use), 1)} billion for ${r.year} (${fmt(B(r.projected_exempt), 2)} billion exempt)`).join(" and ")}.`,
+      ["Gasoline &amp; Diesel: Reported Obligated vs EPA Projected (billion gal)", "Exempted Volume: Reported vs EPA Projected (billion gal)"]);
+    const ch1 = makeChart($(".chart", a), tf); const l1 = [];
+    const stackT = V.filter((r) => r.reported_total != null).map((r) => ({ time: yd(r.year), value: B(r.reported_total) }));
+    const stackO = V.filter((r) => r.obligated != null).map((r) => ({ time: yd(r.year), value: B(r.obligated) }));
+    l1.push({ name: "Reported exempted", color: series(4), s: addBars(ch1, stackT, series(4), { priceFormat: numFmt(1), lastValueVisible: false }), data: V.filter((r) => r.exempted != null).map((r) => ({ time: yd(r.year), value: B(r.exempted) })) });
+    l1.push({ name: "Reported obligated", color: series(1), s: addBars(ch1, stackO, series(1), { priceFormat: numFmt(1), lastValueVisible: false }), data: stackO });
+    const pj = V.map((r) => ({ time: yd(r.year), value: B(r.projected_use) }));
+    l1.push({ name: "EPA projected use", color: series(2), s: addLine(ch1, pj, series(2), { priceFormat: numFmt(1), pointMarkersVisible: true, lastValueVisible: false }), data: pj });
+    fit(ch1);
+    // Legend values: exempted shown as its own number though drawn stacked on top of obligated.
+    const exMap = new Map(V.map((r) => [yd(r.year), B(r.exempted)]));
+    const drawL1 = (t) => legendStatic($(".legend", a), [{ name: "Reported obligated", color: series(1), v: B(V.find((r) => yd(r.year) === t)?.obligated) }, { name: "Reported exempted", color: series(4), v: exMap.get(t) }, { name: "EPA projected use", color: series(2), v: B(V.find((r) => yd(r.year) === t)?.projected_use) }], 1);
+    drawL1(yd(lastRep.year)); ch1.subscribeCrosshairMove((p) => drawL1(p.time || yd(lastRep.year)));
+    barsLine(b, [{ name: "Reported exempted", data: V.filter((r) => r.exempted != null).map((r) => [yd(r.year), B(r.exempted)]), color: series(4) }],
+      [{ name: "EPA projected exempt", data: V.map((r) => [yd(r.year), B(r.projected_exempt)]), color: series(2) }], 2);
+    tableIn(body, ["Compliance year", "EPA projected gasoline + diesel use", "EPA projected exempted", "Reported obligated", "Reported exempted", "Total reported"],
+      [...V].reverse().filter((r) => r.year >= 2014).map((r) => [r.year, ...["projected_use", "projected_exempt", "obligated", "exempted", "reported_total"].map((k) => fmt(MRIN(r[k]), 0))]), "million gallons");
+
+    // Projected RVO vs reported current-year obligation (EPA RVO table 2)
+    const CATS = [["cellulosic", "Cellulosic (D3)"], ["bbd", "Biomass-based diesel"], ["advanced", "Advanced biofuel"], ["renewable", "Total renewable fuel"]];
+    const lastR = [...Rv].reverse().find((r) => r.reported?.renewable != null);
+    const boxes = section(body, "Projected RVO vs Reported Current-Year Volume Obligation",
+      `In ${lastR.year} obligated parties reported a current-year obligation of <b>${fmt(B(lastR.reported.renewable), 2)} billion RINs</b> of total renewable fuel vs EPA's projected (finalized) ${fmt(B(lastR.projected.renewable), 2)} billion (${signed(pctChg(lastR.reported.renewable, lastR.projected.renewable), 1)}%); cellulosic ${fmt(B(lastR.reported.cellulosic), 2)} vs ${fmt(B(lastR.projected.cellulosic), 2)} billion and advanced ${fmt(B(lastR.reported.advanced), 2)} vs ${fmt(B(lastR.projected.advanced), 2)} billion. Finalized for ${Rv.filter((r) => r.year > lastR.year).map((r) => `${r.year}: ${fmt(B(r.projected.renewable), 2)} billion total, ${fmt(B(r.projected.advanced), 2)} advanced, ${fmt(B(r.projected.cellulosic), 2)} cellulosic`).join("; ")}. <i>Biomass-based diesel was set in gallons before 2026 (reported in RINs), so its reported figure runs above the projection.</i>`,
+      CATS.map(([, n]) => `${n}: Reported vs Projected (billion RINs)`));
+    boxes[0].parentElement.classList.add("two-col");
+    CATS.forEach(([k], i) => barsLine(boxes[i], [{ name: "Reported current-year obligation", data: Rv.filter((r) => r.reported?.[k] != null && r.year >= 2010).map((r) => [yd(r.year), B(r.reported[k])]), color: series(1) }],
+      [{ name: "Projected (finalized) RVO", data: Rv.filter((r) => r.projected?.[k] != null && r.year >= 2010).map((r) => [yd(r.year), B(r.projected[k])]), color: series(2) }], 2));
+    tableIn(body, ["Compliance year", ...CATS.flatMap(([, n]) => [`${n} projected`, `${n} reported`])],
+      [...Rv].reverse().filter((r) => r.year >= 2014).map((r) => [r.year, ...CATS.flatMap(([k]) => [fmt(MRIN(r.projected?.[k]), 0), fmt(MRIN(r.reported?.[k]), 0)])]), "million RINs (biomass-based diesel projected in million gallons before 2026)");
+
+    // Reported prior-year deficit (EPA RVO table 2 row + table 6)
+    const lastDf = Df.at(-1);
+    const nextR = Rv.find((r) => r.year === lastDf.year);
+    [a, b] = section(body, "Reported Prior-Year Deficit",
+      `Obligated parties carried <b>${fmt(MRIN(lastDf.renewable), 0)} million RINs</b> of total renewable fuel deficits out of ${lastDf.year} into ${lastDf.year + 1} (cellulosic ${fmt(MRIN(lastDf.cellulosic), 0)} million, BBD ${fmt(MRIN(lastDf.bbd), 0)} million, advanced ${fmt(MRIN(lastDf.advanced), 0)} million), vs ${fmt(MRIN(Df.at(-2)?.renewable), 0)} million out of ${lastDf.year - 1}. ${nextR?.reported?.renewable ? `That is ${fmt(lastDf.renewable / nextR.reported.renewable * 100, 1)}% of the ${lastDf.year} reported obligation.` : ""} Each year's carried deficit is added to the next year's obligation as the "reported prior-year deficit".`,
+      ["Deficit Carried Forward by Compliance Year (million RINs)", "Deficit Carried as % of Reported Obligation"]);
+    linesChart(a, CATS.map(([k, n], i) => ({ name: n, data: Df.filter((r) => r.year >= 2010).map((r) => [yd(r.year), MRIN(r[k])]), color: [series(8), series(6), series(3), series(4)][i], extra: { pointMarkersVisible: true } })), 0, tf);
+    linesChart(b, CATS.map(([k, n], i) => ({ name: n, data: Df.filter((r) => r.year >= 2010).map((r) => { const o = Rv.find((x) => x.year === r.year)?.reported?.[k]; return o ? [yd(r.year), +(r[k] / o * 100).toFixed(2)] : null; }).filter(Boolean), color: [series(8), series(6), series(3), series(4)][i], extra: { pointMarkersVisible: true } })), 1, tf);
+    tableIn(body, ["Compliance year", ...CATS.map(([, n]) => `${n} deficit carried`), ...CATS.map(([, n]) => `${n} prior-year deficit reported`)],
+      [...Df].reverse().filter((r) => r.year >= 2014).map((r) => { const nx = Rv.find((x) => x.year === r.year)?.prior_deficit; return [r.year, ...CATS.map(([k]) => fmt(MRIN(r[k]), 0)), ...CATS.map(([k]) => fmt(MRIN(nx?.[k]), 0))]; }), "million RINs; 'carried' = deficit out of that year (EPA table 6), 'prior-year deficit reported' = deficit brought into that year from the year before (EPA table 2)");
+  }
+  function tableIn(body, head, rows, unit) {
+    const w = el("div", { className: "table-wrap rtable" });
+    w.innerHTML = `<table class="data"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>${unit ? `<p class="muted small">Units: ${unit}. Source: EPA EMTS RFS data.</p>` : ""}`;
+    body.appendChild(w);
+  }
+
+  function rinTables(R, F) {
+    if (!F) { noData($("#rinVintage").parentElement, "RIN generation", "Run <code>python pipeline/run_all.py fetch_rin_flows</code>."); return; }
+    const codes = Object.keys(F.gross).filter((k) => k !== "D7").sort();
+    if (!codes.includes(genCode)) genCode = codes.includes("D6") ? "D6" : codes[0];
+    const gp = $("#genPicker"); gp.innerHTML = `<span class="muted">D-code:</span>`;
+    codes.forEach((k) => {
+      const b = el("button", { type: "button", className: k === genCode ? "on" : "", textContent: k });
+      b.addEventListener("click", () => { genCode = k; renderTab("rfs"); }); gp.appendChild(b);
+    });
+    const endM = F.gross.D6.at(-1)[0], Y = +endM.slice(0, 4);
+    const ttmLbl = `${Y} TTM`;
+    const cell = (x) => x != null ? fmt(M(x), 0) : "–";
+    const rvoLbl = (d) => (d === "D4" || d === "D5" ? "D4+D5" : d);
+    const yrs = [...new Set(F.vintage.map((v) => v.year))].filter((y) => +y < Y).sort().reverse();
+    const vat = (y) => F.vintage.find((v) => v.year === y && v.d === genCode) || {};
+    const t = { generated: ttm(F.gross[genCode], endM), separated: ttm(F.separated[genCode], endM),
+      retired: ttm(F.retired_compliance[genCode], endM) + ttm(F.retired_other[genCode], endM) };
+    const row = (lbl, v, y) => { const rv = rvoFor(y, genCode); return `<tr><td>${lbl}</td><td>${cell(v.generated)}</td><td>${cell(v.separated)}</td><td>${cell(v.retired)}</td><td>${v.separated != null && v.retired != null ? cell(v.separated - v.retired) : "–"}</td><td>${v.generated != null && v.separated != null ? cell(v.generated - v.separated) : "–"}</td><td>${rv ? cell(rv) : "–"}</td><td>${rv && v.generated ? fmt(v.generated / rv * 100, 0) + "%" : "–"}</td></tr>`; };
+    $("#rinVintage").innerHTML = `<thead><tr><th>${genCode}</th><th>Generated</th><th>Separated</th><th>Retired</th><th>Separated, not yet retired</th><th>Generated, not yet separated</th><th>Finalized RVO (${rvoLbl(genCode)})</th><th>Generated ÷ RVO</th></tr></thead><tbody>${row(ttmLbl, t, Y)}${yrs.map((y) => row(y, vat(y), y)).join("")}</tbody>`;
+    if (R) {
+      const cs = ["D3", "D4", "D5", "D6"];
+      const vint = [...new Set(R.available.map((a) => a.vintage))].sort().slice(-3).reverse();
+      const at = (v, d) => R.available.find((a) => String(a.vintage) === String(v) && a.d === d);
+      $("#rinAvail").innerHTML = `<thead><tr><th>Vintage</th>${cs.map((d) => `<th>${d} generated</th><th>${d} available</th>`).join("")}<th>Finalized RVO D3</th><th>Finalized RVO D4+D5</th><th>Finalized RVO D6</th></tr></thead><tbody>${vint.map((v) => {
+        const isNow = +v === Y;
+        return `<tr><td>${isNow ? ttmLbl : v}</td>${cs.map((d) => { const a = at(v, d); const g = isNow ? ttm(F.gross[d], endM) : a?.generated; return `<td>${g != null ? fmt(g / 1e6, 0) : "–"}</td><td>${a ? fmt(a.available / 1e6, 0) : "–"}</td>`; }).join("")}${["D3", "D4+D5", "D6"].map((d) => `<td>${rvoFor(v, d) ? fmt(rvoFor(v, d) / 1e6, 0) : "–"}</td>`).join("")}</tr>`;
+      }).join("")}</tbody>`;
+    }
+    const s = new Date(Date.UTC(Y - 1, +endM.slice(5, 7), 1)).toISOString().slice(0, 7);
+    $("#rinTableNote").innerHTML = `${ttmLbl} = trailing 12 production/transaction months ${mon(s + "-01")} – ${mon(endM)} from EPA's monthly files (generation, separations and compliance + other retirements); earlier years are RIN-year (vintage) totals. Available RINs are the current EMTS balance for each vintage. Finalized RVO = EPA's projected volume obligation in RINs: D3 = cellulosic, D4+D5 = advanced − cellulosic, D6 = total renewable − advanced. Latest month is still being reported. <a href="https://www.epa.gov/fuels-registration-reporting-and-compliance-help/spreadsheet-rin-generation-and-renewable-fuel" target="_blank" rel="noopener">EPA source</a>`;
   }
 
   /* ---------- clean fuel programs ---------- */
@@ -485,7 +703,7 @@
     if (!bal) return false;
     if (bal.annual) return renderAnnualReport(p, body, bal, r);
     const short = p.name.replace(/ (LCFS|CFP|CFS)$/, "");
-    const start = Math.max(+bal.deficits[0][0].slice(0, 4), new Date().getFullYear() - 11);
+    const start = Math.max(+bal.deficits[0][0].slice(0, 4), 2019);
     const lastD = bal.deficits.at(-1)[0];
     const at = (arr, d) => (arr || []).find(([x]) => x === d)?.[1];
     const prevD = bal.deficits.at(-2)?.[0], yoyD = bal.deficits.at(-5)?.[0];
@@ -633,25 +851,25 @@
     const progs = programs();
     const pc = makeChart($("#progPrice")); const leg = [];
     progs.filter((p) => progPrice(p).length).forEach((p, i) => {
-      const data = toLine(inRange(progPrice(p))); const color = series(i + 1);
-      leg.push({ name: p.name + (p.units?.startsWith("C$") ? " (C$)" : ""), color, s: addLine(pc, data, color), data });
+      const data = toLine(fromYear(progPrice(p), 2019)); const color = series(i + 1);
+      leg.push({ name: p.name + (p.units?.startsWith("C$") ? " (C$)" : ""), color, s: addLine(pc, data, color, { priceFormat: numFmt(0) }), data });
     });
-    fit(pc); liveLegend(pc, $("#progPriceLegend"), leg, 2);
+    fit(pc); liveLegend(pc, $("#progPriceLegend"), leg, 0);
 
     // Bank / deficit ratio, all programs on one axis (quarters of cover).
     const bc = makeChart($("#bankRatio")); const bl = [];
     progs.forEach((p, i) => {
       const r = bankRatio(p); if (!r || !r.ratio.length) return;
-      const data = toLine(inRangeQ(r.ratio)); const color = series(i + 1);
-      bl.push({ name: p.name + (r.est ? " (est.)" : ""), color, s: addLine(bc, data, color, { pointMarkersVisible: true }), data });
+      const data = toLine(fromYear(r.ratio, 2019)); const color = series(i + 1);
+      bl.push({ name: p.name + (r.est ? " (est.)" : ""), color, s: addLine(bc, data, color, { pointMarkersVisible: true, priceFormat: numFmt(1) }), data });
     });
     fit(bc); liveLegend(bc, $("#bankRatioLegend"), bl, 1);
-    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon and Washington (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet; New Mexico has no data yet. Quarterly charts show at least 3 years.";
+    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon and Washington (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet; New Mexico has no data yet. Both charts start in 2019.";
 
     if (D.lcfs) {
       const c = makeChart($("#lcfsPrice")); const lg = [];
-      const a = toLine(inRange(D.lcfs.price)); lg.push({ name: "All transfers", color: series(1), s: addLine(c, a, series(1)), data: a });
-      if (D.lcfs.type1) { const b = toLine(inRange(D.lcfs.type1)); lg.push({ name: "Type 1 (spot, ≤10 days)", color: series(2), s: addLine(c, b, series(2)), data: b }); }
+      const a = toLine(fromYear(D.lcfs.price, 2019)); lg.push({ name: "All transfers", color: series(1), s: addLine(c, a, series(1)), data: a });
+      if (D.lcfs.type1) { const b = toLine(fromYear(D.lcfs.type1, 2019)); lg.push({ name: "Type 1 (spot, ≤10 days)", color: series(2), s: addLine(c, b, series(2)), data: b }); }
       fit(c); liveLegend(c, $("#lcfsLegend"), lg, 2);
     }
     iceCards($("#iceLcfsBlock"), (n) => /LCFS/.test(n), "ICE CA LCFS futures");
@@ -757,17 +975,17 @@
     groupsOf(m).forEach((g, gi) => {
       const data = idx.map(([d, i]) => ({ time: d, value: m[cotView][g][i] })).filter((p) => p.value != null);
       const color = series(gi + 1);
-      leg.push({ name: g, color, s: addLine(c, data, color, { priceFormat: isN ? { type: "price", precision: 1, minMove: 0.1 } : { type: "volume" } }), data });
+      leg.push({ name: g, color, s: addLine(c, data, color, { priceFormat: numFmt(0) }), data });
     });
     if (cotView === "net" || isN) leg[0].s.createPriceLine({ price: 0, color: css("--text-secondary"), lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
-    fit(c); liveLegend(c, $("#cotLegend"), leg, isN ? 1 : 0);
+    fit(c); liveLegend(c, $("#cotLegend"), leg, 0);
     const oc = makeChart($("#oiChart"));
-    addBars(oc, idx.map(([d, i]) => ({ time: d, value: m.open_interest[i] })), series(1), { priceFormat: { type: "volume" } });
+    addBars(oc, idx.map(([d, i]) => ({ time: d, value: m.open_interest[i] })), series(1), { priceFormat: numFmt(0) });
     fit(oc);
     const i = m.dates.length - 1;
     $("#cotTable").innerHTML = `<thead><tr><th>Group (as of ${m.dates[i]})</th><th>Long</th><th>Short</th><th>Net</th><th>Net chg vs prior</th><th>% of OI (net)</th>${m.notional ? "<th>Net notional $bn</th>" : ""}</tr></thead><tbody>${groupsOf(m).map((g) => {
       const n = m.net[g][i], p = i ? m.net[g][i - 1] : null;
-      return `<tr><td>${g}</td><td>${fmt(m.long[g][i], 0)}</td><td>${fmt(m.short[g][i], 0)}</td><td>${fmt(n, 0)}</td><td><span class="chg ${n - p > 0 ? "up" : n - p < 0 ? "down" : ""}">${p == null ? "–" : signed(n - p, 0)}</span></td><td>${fmt(m.open_interest[i] ? n / m.open_interest[i] * 100 : null, 1)}%</td>${m.notional ? `<td>${fmt(m.notional[g][i], 1)}</td>` : ""}</tr>`;
+      return `<tr><td>${g}</td><td>${fmt(m.long[g][i], 0)}</td><td>${fmt(m.short[g][i], 0)}</td><td>${fmt(n, 0)}</td><td><span class="chg ${n - p > 0 ? "up" : n - p < 0 ? "down" : ""}">${p == null ? "–" : signed(n - p, 0)}</span></td><td>${fmt(m.open_interest[i] ? Math.round(n / m.open_interest[i] * 100) || 0 : null, 0)}%</td>${m.notional ? `<td>${fmt(m.notional[g][i], 0)}</td>` : ""}</tr>`;
     }).join("")}</tbody>`;
   }
 
@@ -800,23 +1018,45 @@
       `<tr><td class="date">${esc(a.date)}</td><td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>${a.official ? '<span class="official">official</span>' : ""}<br>${a.programs.map((p) => `<span class="tag">${esc(p)}</span>`).join("")}</td><td class="src">${esc(a.source)}</td></tr>`).join("") || '<tr><td colspan="3">No headlines match.</td></tr>'}</tbody>`;
     $("#newsNote").textContent = `Updated ${new Date(N.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. Searches are set in pipeline/config.yaml (news:).`;
   }
-  let tvLoaded = "";
-  function renderLive(force) {
-    const sym = $("#tvSymbol").value.trim() || "TVC:USOIL";
-    const theme = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    if (!force && tvLoaded === sym + theme) return;
-    tvLoaded = sym + theme;
-    const holder = $("#tvChart"); holder.innerHTML = "";
-    const wrap = el("div", { className: "tradingview-widget-container" }); wrap.style.height = "100%";
-    const inner = el("div", { className: "tradingview-widget-container__widget" }); inner.style.height = "100%";
-    const s = el("script", { type: "text/javascript", async: true, src: "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" });
-    s.textContent = JSON.stringify({ autosize: true, symbol: sym, interval: "D", timezone: "America/Chicago", theme, style: "1", locale: "en",
-      allow_symbol_change: true, calendar: false, support_host: "https://www.tradingview.com" });
-    wrap.append(inner, s); holder.appendChild(wrap);
+  /* ---------- RD value stack: refiners' renewable diesel margin indicators ---------- */
+  let rdView = "m";
+  function renderRd() {
+    const R = D.rd_margins;
+    if (!R) return noData($("#rdChart").parentElement, "RD margin", "Run <code>python pipeline/run_all.py fetch_rd_margins</code>.");
+    const S = R.series, keys = ["valero", "p66", "hfs"], col = { valero: series(1), p66: series(2), hfs: series(6) };
+    const part = rdView === "q" ? "quarterly" : "monthly";
+    const c = makeChart($("#rdChart")); const leg = [];
+    keys.forEach((k) => {
+      const arr = S[k]?.[part]; if (!arr?.length) return;
+      const data = toLine(arr);
+      leg.push({ name: S[k].name, color: col[k], s: addLine(c, data, col[k], { priceFormat: numFmt(2), pointMarkersVisible: true }), data });
+    });
+    leg[0]?.s.createPriceLine({ price: 0, color: css("--text-secondary"), lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+    fit(c); liveLegend(c, $("#rdLegend"), leg, 2);
+
+    const wk = S.valero?.weekly || [];
+    const cw = makeChart($("#rdWeekly"));
+    const wd = toLine(wk);
+    liveLegend(cw, $("#rdWeeklyLegend"), [{ name: "Valero DGD indicator", color: series(1), s: addLine(cw, wd, series(1), { priceFormat: numFmt(2) }), data: wd }], 2);
+    fit(cw);
+
+    const lastOf = (a) => a?.length ? a[a.length - 1] : null;
+    const prevOf = (a) => a?.length > 1 ? a[a.length - 2] : null;
+    const ml = (d) => d ? new Date(d + "T00:00:00Z").toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : "–";
+    $("#rdTable").innerHTML = `<thead><tr><th>Company</th><th>Latest month</th><th>$/gal</th><th>Prior month</th><th>Latest quarter</th><th>File</th></tr></thead><tbody>${keys.map((k) => {
+      const s = S[k] || {}, l = lastOf(s.monthly), p = prevOf(s.monthly), q = lastOf(s.quarterly);
+      const qn = q ? `Q${Math.floor((+q[0].slice(5, 7) - 1) / 3) + 1}-${q[0].slice(0, 4)}: ${fmt(q[1], 2)}` : "–";
+      return `<tr><td>${s.name || k}</td><td>${ml(l?.[0])}</td><td>${l ? fmt(l[1], 2) : "–"}</td><td>${p ? fmt(p[1], 2) : "–"}</td><td>${qn}</td><td>${s.url ? `<a href="${s.url}" target="_blank" rel="noopener">source ↗</a>` : "–"}</td></tr>`;
+    }).join("")}</tbody>`;
+
+    const g = $("#rdInputs"); g.innerHTML = "";
+    const L = R.input_labels || {};
+    Object.entries(S.valero?.inputs || {}).forEach(([k, arr]) => { if (arr?.length) miniChart(g, L[k]?.[0] || k, arr, L[k]?.[1] || "", 2); });
+    $("#rdNote").innerHTML = `Each company defines its indicator differently (feedstock mix, credits included, location), so the levels are not directly comparable; the trend is the signal. Valero's DGD indicator is weekly and monthly; Phillips 66 and HF Sinclair publish monthly. HF Sinclair's index excludes the producer's tax credit (45Z); the blender's tax credit expired at the end of 2024. Files are read from each company's investor site on every evening update, and history builds up as new files are posted. Value stack inputs show the weeks in Valero's latest file.${R.errors?.length ? ` <b>Last run:</b> ${R.errors.join("; ")} (showing saved data).` : ""}`;
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, live: () => renderLive(false) };
+  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, rd: renderRd };
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
@@ -825,7 +1065,7 @@
     activeTab = tab;
     $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     $$(".tab").forEach((s) => s.classList.toggle("on", s.id === `tab-${tab}`));
-    $("#rangeBar").style.visibility = tab === "live" || tab === "news" ? "hidden" : "visible";
+    $("#rangeBar").style.visibility = tab === "news" || tab === "rd" ? "hidden" : "visible";
     history.replaceState(null, "", `#${tab}`);
     renderTab(tab);
   }
@@ -843,8 +1083,9 @@
     }));
     $("#cotMarket").addEventListener("change", () => renderTab("cot"));
     $("#newsSearch").addEventListener("input", () => renderTab("news"));
-    $("#tvGo").addEventListener("click", () => renderLive(true));
-    $("#tvSymbol").addEventListener("keydown", (e) => { if (e.key === "Enter") renderLive(true); });
+    $$("[data-rdview]").forEach((b) => b.addEventListener("click", () => {
+      rdView = b.dataset.rdview; $$("[data-rdview]").forEach((x) => x.classList.toggle("on", x === b)); renderTab("rd");
+    }));
     $("#themeBtn").addEventListener("click", () => {
       const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       const next = cur === "dark" ? "light" : "dark";
@@ -855,7 +1096,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");

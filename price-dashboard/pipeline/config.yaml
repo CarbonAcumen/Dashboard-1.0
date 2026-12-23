@@ -160,3 +160,11 @@ news:
     - name: "Biofuel tax credits (45Z)"
       require: '45Z|tax credit|biodiesel|biofuel|renewable diesel|SAF|aviation fuel'
       queries: ['45Z clean fuel production credit', 'biodiesel renewable diesel tax credit']
+
+# Renewable diesel margin indicators from refiners' investor files (RD Value Stack tab)
+rd_margins:
+  valero_pages:
+    - https://investorvalero.com/
+  valero_base: https://s23.q4cdn.com/587626645/files/doc_downloads
+  p66_base: https://s22.q4cdn.com/128149789/files/content_files
+  hfs_base: https://s29.q4cdn.com/382181944/files/content_files

@@ -167,3 +167,9 @@ table.news th { text-align: left; }
 .rchart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 6px; }
 .rchart .rtitle { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
 .rchart .chart { height: 260px; }
+.links { margin: 10px 0 4px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.links a { font-weight: 600; }
+.rtable { margin: 6px 0 18px; }
+.rtable p { margin: 4px 0 0; }
+.report .rhead { margin-top: 18px; }
+.rcharts.two-col { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); max-width: 100%; } @media (min-width: 900px) { .rcharts.two-col { grid-template-columns: 1fr 1fr; } }

@@ -29,7 +29,7 @@
     <button role="tab" data-tab="cot">Positioning (CFTC)</button>
     <button role="tab" data-tab="fundamentals">Fundamentals</button>
     <button role="tab" data-tab="news">News</button>
-    <button role="tab" data-tab="live">Live charts</button>
+    <button role="tab" data-tab="rd">RD Value Stack</button>
   </nav>
 
   <div class="filters" id="rangeBar" role="group" aria-label="Time range">
@@ -74,37 +74,34 @@
         <button data-rinview="wk">Weekly</button>
       </span></div>
       <div class="card"><div class="chart tall" id="rinPrice"></div><div class="legend" id="rinLegend"></div></div>
+      <p class="links" id="iceRinLinks"></p>
+      <div id="rfsReport" class="report"></div>
+      <h2>RIN supply by RIN year vs finalized RVO <span class="muted">million RINs; 2026 on a trailing-12-month basis</span></h2>
       <div class="row-controls" id="genPicker" role="group" aria-label="D-code"></div>
-      <div class="two">
-        <div>
-          <h2>Gross vs net RIN generation <span class="muted">million RINs per month, by production month</span></h2>
-          <div class="card"><div class="chart" id="rinGen"></div><div class="legend" id="rinGenLegend"></div></div>
-        </div>
-        <div>
-          <h2>RIN separations <span class="muted">million RINs per month, proxy for RINs entering the market</span></h2>
-          <div class="card"><div class="chart" id="rinSep"></div><div class="legend" id="rinSepLegend"></div></div>
-        </div>
-      </div>
-      <h2>RIN retirements <span class="muted">million RINs per month</span></h2>
-      <div class="card"><div class="chart" id="rinRet"></div><div class="legend" id="rinRetLegend"></div></div>
-      <p class="muted small" id="rinFlowNote"></p>
-      <h2>By RIN year <span class="muted">running totals from EPA's latest files for the D-code picked above, million RINs</span></h2>
       <div class="table-wrap"><table id="rinVintage" class="data"></table></div>
-      <h2>RINs available by vintage <span class="muted">EMTS: generated minus retired, million RINs</span></h2>
+      <h2>RINs available by vintage vs finalized RVO <span class="muted">EMTS, million RINs; 2026 generation on a trailing-12-month basis</span></h2>
       <div class="table-wrap"><table id="rinAvail" class="data"></table></div>
+      <p class="muted small" id="rinTableNote"></p>
       <div id="iceRinBlock"></div>
       <div id="manualBlock"></div>
     </section>
 
     <section id="tab-programs" class="tab">
-      <h2>Credit prices by program <span class="muted">CA, OR, WA weekly; BC, Canada monthly; $/t (BC and Canada in C$/t)</span></h2>
-      <div class="card"><div class="chart tall" id="progPrice"></div><div class="legend" id="progPriceLegend"></div></div>
-      <h2>Bank / deficit ratio <span class="muted">quarters of deficits in the credit bank (credit bank ÷ that quarter's deficit generation)</span></h2>
-      <div class="card"><div class="chart" id="bankRatio"></div><div class="legend" id="bankRatioLegend"></div></div>
-      <p class="muted small" id="bankNote"></p>
       <div class="two">
         <div>
-          <h2>California LCFS credit price <span class="muted">CARB weekly average, $/t</span></h2>
+          <h2>Credit prices by program <span class="muted">since 2019; CA, OR, WA weekly; BC, Canada monthly; $/t (BC, Canada C$/t)</span></h2>
+          <div class="card"><div class="chart tall" id="progPrice"></div><div class="legend" id="progPriceLegend"></div></div>
+        </div>
+        <div>
+          <h2>Bank / deficit ratio <span class="muted">since 2019; quarters of deficits in the credit bank (bank ÷ that quarter's deficits)</span></h2>
+          <div class="card"><div class="chart tall" id="bankRatio"></div><div class="legend" id="bankRatioLegend"></div></div>
+        </div>
+      </div>
+      <p class="muted small" id="bankNote"></p>
+      <p class="links"><span class="muted">ICE futures:</span> <a href="https://www.ice.com/products/68358300/California-Low-Carbon-Fuel-Standard-Credit-OPIS-Future/data" target="_blank" rel="noopener">California LCFS Credit (OPIS) futures ↗</a></p>
+      <div class="two">
+        <div>
+          <h2>California LCFS credit price <span class="muted">CARB weekly average since 2019, $/t</span></h2>
           <div class="card"><div class="chart" id="lcfsPrice"></div><div class="legend" id="lcfsLegend"></div></div>
         </div>
         <div id="iceLcfsBlock"></div>
@@ -147,27 +144,26 @@
       <p class="muted small" id="newsNote"></p>
     </section>
 
-    <section id="tab-live" class="tab">
-      <p class="note">TradingView's free embedded chart can't show CME, NYMEX or CBOT futures (CL, HO, RB, ZL...). Those exchanges don't license their data to embedded widgets, so they show "only available on TradingView". Use the quick picks below. For your real-time futures with your subscription, use the "Open on TradingView" button.</p>
-      <div class="row-controls">
-        <label for="tvSymbol">TradingView symbol</label>
-        <input id="tvSymbol" value="TVC:USOIL" spellcheck="false">
-        <button id="tvGo" type="button">Load</button>
-        <a id="tvOpen" class="btn-link" href="https://www.tradingview.com/chart/?symbol=NYMEX%3AHO1%21" target="_blank" rel="noopener">Open on TradingView ↗</a>
+    <section id="tab-rd" class="tab">
+      <h2>Renewable diesel margin indicators <span class="muted">as published by refiners for investors, $/gal</span></h2>
+      <div class="row-controls"><span class="seg" role="group" aria-label="Frequency">
+        <button data-rdview="m" class="on">Monthly</button>
+        <button data-rdview="q">Quarterly</button>
+      </span></div>
+      <div class="card"><div class="chart tall" id="rdChart"></div><div class="legend" id="rdLegend"></div></div>
+      <div class="two">
+        <div>
+          <h2>Valero DGD indicator, weekly <span class="muted">$/gal</span></h2>
+          <div class="card"><div class="chart" id="rdWeekly"></div><div class="legend" id="rdWeeklyLegend"></div></div>
+        </div>
+        <div>
+          <h2>Latest by company <span class="muted">$/gal</span></h2>
+          <div class="table-wrap"><table id="rdTable" class="data"></table></div>
+        </div>
       </div>
-      <div class="row-controls" id="tvPicks">
-        <span class="muted">Quick picks:</span>
-        <button type="button" data-sym="TVC:USOIL">WTI (TVC)</button>
-        <button type="button" data-sym="TVC:UKOIL">Brent (TVC)</button>
-        <button type="button" data-sym="NYSE:VLO">VLO</button>
-        <button type="button" data-sym="NYSE:MPC">MPC</button>
-        <button type="button" data-sym="NYSE:PSX">PSX</button>
-        <button type="button" data-sym="NYSE:DAR">DAR</button>
-        <button type="button" data-sym="NYSE:ADM">ADM</button>
-        <button type="button" data-sym="AMEX:XLE">XLE</button>
-      </div>
-      <div class="card tv"><div id="tvChart" class="tv-holder"></div></div>
-      <p class="muted small">The embedded chart shows TradingView's public feed and does not use your subscription. Open on TradingView opens the same symbol (or any NYMEX/CBOT futures you type, e.g. NYMEX:HO1!, CBOT:ZL1!) in your own TradingView account.</p>
+      <h2>Value stack inputs <span class="muted">weekly averages from Valero's Key Commodity Prices file</span></h2>
+      <div class="grid" id="rdInputs"></div>
+      <p class="muted small" id="rdNote"></p>
     </section>
   </main>
 
@@ -175,16 +171,5 @@
 </div>
 <script src="assets/lightweight-charts.standalone.production.js"></script>
 <script src="assets/app.js"></script>
-<script>
-  // Live charts tab: quick picks + "Open on TradingView" link that follows the symbol box.
-  (function () {
-    var box = document.getElementById("tvSymbol"), go = document.getElementById("tvGo"), open = document.getElementById("tvOpen");
-    function sync() { open.href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(box.value.trim() || "NYMEX:HO1!"); }
-    box.addEventListener("input", sync); sync();
-    document.querySelectorAll("#tvPicks [data-sym]").forEach(function (b) {
-      b.addEventListener("click", function () { box.value = b.getAttribute("data-sym"); sync(); go.click(); });
-    });
-  })();
-</script>
 </body>
 </html>
