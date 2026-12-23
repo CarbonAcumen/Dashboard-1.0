@@ -173,3 +173,4 @@ table.news th { text-align: left; }
 .rtable p { margin: 4px 0 0; }
 .report .rhead { margin-top: 18px; }
 .rcharts.two-col { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); max-width: 100%; } @media (min-width: 900px) { .rcharts.two-col { grid-template-columns: 1fr 1fr; } }
+.sec-break { margin-top: 32px; padding-top: 14px; border-top: 2px solid var(--border); } .row-controls .links { margin: 0 0 0 12px; }

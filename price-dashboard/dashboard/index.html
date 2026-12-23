@@ -22,14 +22,13 @@
 
   <nav class="tabs" role="tablist" aria-label="Dashboard sections">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-    <button role="tab" data-tab="futures">Futures &amp; spreads</button>
-    <button role="tab" data-tab="equities">Equities</button>
+    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
     <button role="tab" data-tab="rfs">RFS &amp; RINs</button>
     <button role="tab" data-tab="programs">Clean Fuel Programs</button>
-    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
+    <button role="tab" data-tab="rd">RD Value Stack</button>
+    <button role="tab" data-tab="equities">Equities</button>
     <button role="tab" data-tab="fundamentals">Fundamentals</button>
     <button role="tab" data-tab="news">News</button>
-    <button role="tab" data-tab="rd">RD Value Stack</button>
   </nav>
 
   <div class="filters" id="rangeBar" role="group" aria-label="Time range">
@@ -47,9 +46,7 @@
       <div class="tiles" id="tiles"></div>
       <h2>COT screener <span class="muted">speculator net positions (managed money; leveraged funds for financials), latest report</span></h2>
       <div class="table-wrap"><table id="cotScreener" class="data"></table></div>
-    </section>
-
-    <section id="tab-futures" class="tab">
+      <h2 class="sec-break">Futures &amp; spreads</h2>
       <h2>Front-month futures <span class="muted">Yahoo Finance continuous contracts, daily settle</span></h2>
       <div class="grid" id="futGrid"></div>
       <h2>Spreads</h2>
@@ -57,6 +54,7 @@
       <h2>RIN spreads <span class="muted">EPA current-year vintage, 4-week average (switch on the RFS &amp; RINs tab), and ICE futures for the same contract month, $/RIN</span></h2>
       <div class="grid" id="rinSpreadGrid"></div>
     </section>
+
 
     <section id="tab-equities" class="tab">
       <h2>Relative performance <span class="muted">indexed to 100 at start of range</span></h2>
@@ -72,9 +70,8 @@
       <div class="row-controls"><span class="seg" role="group" aria-label="Averaging">
         <button data-rinview="4w" class="on">4-week average</button>
         <button data-rinview="wk">Weekly</button>
-      </span></div>
+      </span><span class="links" id="iceRinLinks"></span></div>
       <div class="card"><div class="chart tall" id="rinPrice"></div><div class="legend" id="rinLegend"></div></div>
-      <p class="links" id="iceRinLinks"></p>
       <div id="rfsReport" class="report"></div>
       <h2>RIN supply by RIN year vs finalized RVO <span class="muted">million RINs; 2026 on a trailing-12-month basis</span></h2>
       <div class="row-controls" id="genPicker" role="group" aria-label="D-code"></div>

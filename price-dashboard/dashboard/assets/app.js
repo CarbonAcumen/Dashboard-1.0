@@ -177,7 +177,7 @@
       const b = el("button", { className: "tile", type: "button" });
       b.innerHTML = `<div class="k">${t.k}</div><div class="v">${fmt(l[1], d)} <span class="muted small">${t.u}</span></div>
         <div class="s"><span class="chg ${chg > 0 ? "up" : chg < 0 ? "down" : ""}">${signed(chg, d)}</span> ${t.cot ? "vs prior report" : monthly ? "vs prior month" : "vs 1 wk"} · ${l[0]}</div>${sparkline(data)}`;
-      b.addEventListener("click", () => { if (t.cot) selectCot(t.cot); showTab(t.tab); });
+      b.addEventListener("click", () => { if (t.cot) selectCot(t.cot); if (t.tab === "futures") { $("#futGrid").scrollIntoView({ behavior: "smooth" }); return; } showTab(t.tab); });
       box.appendChild(b);
     });
     renderScreener();
@@ -514,7 +514,7 @@
     const lastDf = Df.at(-1);
     const nextR = Rv.find((r) => r.year === lastDf.year);
     [a, b] = section(body, "Reported Prior-Year Deficit",
-      `Obligated parties carried <b>${fmt(MRIN(lastDf.renewable), 0)} million RINs</b> of total renewable fuel deficits out of ${lastDf.year} into ${lastDf.year + 1} (cellulosic ${fmt(MRIN(lastDf.cellulosic), 0)} million, BBD ${fmt(MRIN(lastDf.bbd), 0)} million, advanced ${fmt(MRIN(lastDf.advanced), 0)} million), vs ${fmt(MRIN(Df.at(-2)?.renewable), 0)} million out of ${lastDf.year - 1}. ${nextR?.reported?.renewable ? `That is ${fmt(lastDf.renewable / nextR.reported.renewable * 100, 1)}% of the ${lastDf.year} reported obligation.` : ""} Each year's carried deficit is added to the next year's obligation as the "reported prior-year deficit".`,
+      `Obligated parties carried <b>${fmt(MRIN(lastDf.renewable), 0)} million RINs</b> of total renewable fuel deficits out of ${lastDf.year} into ${lastDf.year + 1} (cellulosic ${fmt(MRIN(lastDf.cellulosic), 0)} million, BBD ${fmt(MRIN(lastDf.bbd), 0)} million, advanced ${fmt(MRIN(lastDf.advanced), 0)} million), vs ${fmt(MRIN(Df.at(-2)?.renewable), 0)} million out of ${lastDf.year - 1}. ${nextR?.reported?.renewable ? `That is ${fmt(lastDf.renewable / nextR.reported.renewable * 100, 1)}% of the ${lastDf.year} reported obligation.` : ""} <i>Deficit carried out of each compliance year (EPA table 6); it is added to the next year's obligation as the "reported prior-year deficit".</i>`,
       ["Deficit Carried Forward by Compliance Year (million RINs)", "Deficit Carried as % of Reported Obligation"]);
     linesChart(a, CATS.map(([k, n], i) => ({ name: n, data: Df.filter((r) => r.year >= 2010).map((r) => [yd(r.year), MRIN(r[k])]), color: [series(8), series(6), series(3), series(4)][i], extra: { pointMarkersVisible: true } })), 0, tf);
     linesChart(b, CATS.map(([k, n], i) => ({ name: n, data: Df.filter((r) => r.year >= 2010).map((r) => { const o = Rv.find((x) => x.year === r.year)?.reported?.[k]; return o ? [yd(r.year), +(r[k] / o * 100).toFixed(2)] : null; }).filter(Boolean), color: [series(8), series(6), series(3), series(4)][i], extra: { pointMarkersVisible: true } })), 1, tf);
@@ -676,7 +676,8 @@
     fit(c); liveLegend(c, $(".legend", box), leg, dp);
   }
   function section(body, title, text, charts) {
-    const sec = el("section", { className: "rsec" }, `<h3>${title}</h3>${text ? `<p>${text}</p>` : ""}<div class="rcharts"></div>`);
+    const notes = (String(text || "").match(/<i>[\s\S]*?<\/i>/g) || []).map((x) => x.slice(3, -4)).join(" ");
+    const sec = el("section", { className: "rsec" }, `<h3>${title}</h3>${notes ? `<p class="muted small">${notes}</p>` : ""}<div class="rcharts"></div>`);
     body.appendChild(sec);
     const grid = $(".rcharts", sec);
     return charts.map((ct) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${ct}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; });
@@ -1056,7 +1057,7 @@
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: renderOverview, futures: renderFutures, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, rd: renderRd };
+  const renderers = { overview: () => { renderOverview(); renderFutures(); }, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, rd: renderRd };
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
@@ -1108,7 +1109,8 @@
       ". Charts by <a href=\"https://www.tradingview.com/\" target=\"_blank\" rel=\"noopener\">TradingView Lightweight Charts</a>. Not investment advice.";
     const [start, prog] = decodeURIComponent(location.hash.slice(1)).split("/");  // e.g. #programs/Oregon
     if (prog) { const m = programs().find((x) => x.name.toLowerCase().includes(prog.toLowerCase())); if (m) progSel = m.name; }
-    showTab(renderers[start] ? start : start === "credits" ? "rfs" : "overview");
+    showTab(renderers[start] ? start : start === "credits" ? "rfs" : start === "live" ? "rd" : "overview");
+    if (start === "futures") requestAnimationFrame(() => $("#futGrid").scrollIntoView());
   }
   init();
 })();
