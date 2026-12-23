@@ -20,6 +20,7 @@
   --series-7: #8B2332;
   --series-8: #D44500;
   --series-9: #FFCB05;
+  --neutral: #A3A3A3;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -42,6 +43,7 @@
     --series-7: #B8384C;
     --series-8: #F07A3A;
     --series-9: #FFCB05;
+    --neutral: #6E6E6E;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -64,6 +66,7 @@
   --series-7: #B8384C;
   --series-8: #F07A3A;
   --series-9: #FFCB05;
+  --neutral: #6E6E6E;
 }
 
 * { box-sizing: border-box; }
@@ -153,3 +156,14 @@ table.news a:hover { text-decoration: underline; }
 table.news .tag { display: inline-block; font-size: 11px; padding: 0 6px; margin: 2px 4px 0 0; border: 1px solid var(--border); border-radius: 9px; color: var(--text-secondary); }
 table.news .official { font-size: 11px; color: var(--accent); margin-left: 6px; }
 table.news th { text-align: left; }
+
+/* Program reports (Carbon Acumen update layout) */
+.rhead { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--border); padding: 18px 0 6px; margin-bottom: 8px; font-size: 18px; color: var(--text-secondary); }
+.rhead .brand { font-weight: 800; letter-spacing: 0.02em; color: var(--accent); }
+.rsec { margin: 18px 0 8px; }
+.rsec h3 { font-size: 15px; margin: 0 0 4px; }
+.rsec p { margin: 0 0 10px; max-width: 1100px; line-height: 1.55; }
+.rcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+.rchart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 6px; }
+.rchart .rtitle { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+.rchart .chart { height: 260px; }

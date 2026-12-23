@@ -371,17 +371,264 @@
     }
     return null;
   }
+  // Bank / deficit ratio, Carbon Acumen definition: credit bank ÷ the same
+  // quarter's deficit generation (BC: ÷ a quarter of the year's debits).
   function bankRatio(p) {
     const b = balance(p); if (!b) return null;
-    const dd = b.deficits; const idx = new Map(dd.map(([d], i) => [d, i]));
-    const ratio = b.bank.filter(([d]) => idx.has(d)).map(([d, v]) => {
-      const i = idx.get(d); const w = dd.slice(Math.max(0, i - (b.annual ? 0 : 3)), i + 1).map((x) => x[1]);
-      const avg = w.reduce((x, y) => x + y, 0) / w.length;
-      return avg > 0 && (b.annual || w.length === 4) ? [d, +(v / avg).toFixed(2)] : null;
-    }).filter(Boolean);
+    const dm = new Map(b.deficits);
+    const ratio = b.bank.filter(([d]) => dm.get(d) > 0).map(([d, v]) => [d, +(v / dm.get(d)).toFixed(2)]);
     return { ...b, ratio };
   }
   const progPrice = (p) => (p.weekly_price?.length ? p.weekly_price : p.price) || [];
+  /* ---------- program reports (layout of the Carbon Acumen quarterly updates) ---------- */
+  const K = (v) => v / 1000;                               // t CO2e -> 1,000 MT
+  const qLabel = (d) => `Q${Math.floor((+d.slice(5, 7) - 1) / 3) + 1}-${d.slice(0, 4)}`;
+  const fmtKMT = (v) => v == null ? "–" : `${fmt(K(v), 0)}k MT`;
+  const fmtMMT = (v) => v == null ? "–" : Math.abs(v) >= 1e6 ? `${fmt(v / 1e6, 2)} million MT` : fmtKMT(v);
+  const chgWord = (a, b) => a > b ? "up" : a < b ? "down" : "flat";
+  const neutral = () => css("--neutral") || "#a3a3a3";
+  const numFmt = (dp = 0) => ({ type: "custom", minMove: dp ? 0.01 : 1, formatter: (v) => fmt(v, dp) });
+  // Sum the rows of a section whose name matches `inc` (and not `exc`), by date.
+  function sumRows(sec, inc, exc) {
+    const m = new Map();
+    Object.entries(sec || {}).forEach(([k, v]) => {
+      if (/^total|cumulative/i.test(k) || !inc.test(k) || (exc && exc.test(k))) return;
+      v.forEach(([d, x]) => m.set(d, (m.get(d) || 0) + (x || 0)));
+    });
+    return [...m.entries()].sort();
+  }
+  function groupRows(sec, groups) {           // groups: [[name, regex|null(rest)], ...]; first match wins
+    const out = groups.map(([n]) => ({ name: n, m: new Map() }));
+    Object.entries(sec || {}).forEach(([k, v]) => {
+      if (/^total|cumulative|buffer|administrativ/i.test(k)) return;
+      let i = groups.findIndex(([, re]) => re && re.test(k)); if (i < 0) i = groups.findIndex(([, re]) => !re); if (i < 0) return;
+      v.forEach(([d, x]) => out[i].m.set(d, (out[i].m.get(d) || 0) + (x || 0)));
+    });
+    return out.map((g) => ({ name: g.name, data: [...g.m.entries()].sort() })).filter((g) => g.data.some(([, x]) => x));
+  }
+  const fromYear = (arr, y) => (arr || []).filter(([d]) => d >= `${y}-01-01`);
+  function legendStatic(elm, items, dp = 0) {
+    elm.innerHTML = items.map(({ name, color, v }) => `<span class="item"><span class="sw" style="background:${color}"></span>${name} <span class="v">${v == null ? "" : fmt(v, dp)}</span></span>`).join("");
+  }
+  // Stacked bars: cumulative histograms drawn largest-first so each segment shows.
+  function stackedBars(box, groups, colors, scale = K, dp = 0) {
+    const c = makeChart($(".chart", box), { rightPriceScale: { borderVisible: false } });
+    const dates = [...new Set(groups.flatMap((g) => g.data.map(([d]) => d)))].sort();
+    const maps = groups.map((g) => new Map(g.data));
+    const cum = dates.map(() => 0);
+    const layers = groups.map((g, gi) => dates.map((d, i) => (cum[i] += scale(Math.max(0, maps[gi].get(d) || 0)))));
+    for (let gi = groups.length - 1; gi >= 0; gi--) {
+      addBars(c, dates.map((d, i) => ({ time: d, value: layers[gi][i] })), colors[gi], { priceFormat: numFmt(dp), lastValueVisible: false });
+    }
+    fit(c);
+    const legend = $(".legend", box);
+    const draw = (t) => legendStatic(legend, groups.map((g, gi) => ({ name: g.name, color: colors[gi], v: scale(maps[gi].get(t ?? dates.at(-1)) || 0) })), dp);
+    draw(); c.subscribeCrosshairMove((p) => draw(p.time));
+  }
+  function linesChart(box, items, dp = 0, opts = {}) {
+    const c = makeChart($(".chart", box), opts); const leg = [];
+    items.forEach(({ name, data, color, extra }) => { if (!data.length) return; const d = toLine(data); leg.push({ name, color, s: addLine(c, d, color, { priceFormat: numFmt(dp), ...extra }), data: d }); });
+    fit(c); liveLegend(c, $(".legend", box), leg, dp);
+    return c;
+  }
+  // Bars on the left axis, a line on the right axis (the reports' "x vs y" charts).
+  function comboChart(box, bars, line, bdp = 0, ldp = 0) {
+    const c = makeChart($(".chart", box), { leftPriceScale: { visible: true, borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.08 } } });
+    const bd = bars.data.map(([t, v]) => ({ time: t, value: v, color: bars.negColor && v < 0 ? bars.negColor : bars.color }));
+    const bs = addBars(c, bd, bars.color, { priceScaleId: "left", priceFormat: numFmt(bdp) });
+    const ld = toLine(line.data);
+    const ls = addLine(c, ld, line.color, { priceFormat: numFmt(ldp), ...(line.extra || {}) });
+    fit(c);
+    liveLegend(c, $(".legend", box), [{ name: bars.name + " (left)", color: bars.color, s: bs, data: bd }, { name: line.name + " (right)", color: line.color, s: ls, data: ld }], Math.max(bdp, ldp));
+  }
+  // Quarterly seasonality: one line per year across Q1..Q4.
+  function seasonChart(box, data, years, dp = 0) {
+    const qx = ["2001-02-15", "2001-05-15", "2001-08-15", "2001-11-15"];
+    const ql = { "02": "Q1", "05": "Q2", "08": "Q3", "11": "Q4" };
+    const tf = (t) => { const m = typeof t === "string" ? t.slice(5, 7) : String(t.month).padStart(2, "0"); return ql[m] || ""; };
+    const c = makeChart($(".chart", box), { timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: tf }, localization: { timeFormatter: tf } });
+    const leg = [];
+    years.forEach((y, i) => {
+      const pts = data.filter(([d]) => d.startsWith(String(y))).map(([d, v]) => ({ time: qx[Math.floor((+d.slice(5, 7) - 1) / 3)], value: v }));
+      if (!pts.length) return;
+      const last = i === years.length - 1;
+      const color = last ? series(2) : i === years.length - 2 ? series(3) : neutral();
+      leg.push({ name: String(y), color, s: addLine(c, pts, color, { lineWidth: last ? 3 : 2, priceFormat: numFmt(dp) }), data: pts });
+    });
+    fit(c); liveLegend(c, $(".legend", box), leg, dp);
+  }
+  function section(body, title, text, charts) {
+    const sec = el("section", { className: "rsec" }, `<h3>${title}</h3>${text ? `<p>${text}</p>` : ""}<div class="rcharts"></div>`);
+    body.appendChild(sec);
+    const grid = $(".rcharts", sec);
+    return charts.map((ct) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${ct}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; });
+  }
+  // Quarterly average price (simple mean of the weekly/monthly prices in the quarter).
+  function quarterlyPrice(arr, annual) {
+    const m = new Map();
+    (arr || []).forEach(([d, v]) => {
+      const y = +d.slice(0, 4), q = Math.floor((+d.slice(5, 7) - 1) / 3);
+      const end = annual ? `${y}-12-31` : new Date(Date.UTC(y, q * 3 + 3, 0)).toISOString().slice(0, 10);
+      const a = m.get(end) || [0, 0]; a[0] += v; a[1] += 1; m.set(end, a);
+    });
+    return [...m.entries()].sort().map(([d, [s, n]]) => [d, +(s / n).toFixed(2)]);
+  }
+  const CREDIT_GROUPS = [["Renewable diesel", /renewable diesel/i], ["Electricity", /electric|resid.*ev|ev .*credit/i], ["RNG", /bio-?cng|bio-?lng|biomethane|rng/i],
+    ["Biodiesel", /biodiesel|^b\d+ diesel/i], ["Ethanol", /ethanol|^e\d+/i], ["Other", null]];
+  const DEFICIT_GROUPS = [["Gasoline", /carbob|gasoline|^e\d+|ethanol/i], ["Diesel", /diesel/i], ["Other", null]];
+  const groupColors = (gs) => gs.map((g) => ({ "Renewable diesel": series(1), Electricity: series(3), RNG: series(8), Biodiesel: series(6), Ethanol: series(4),
+    Gasoline: series(2), Diesel: series(1), Other: neutral(), "Fossil CNG/LNG": neutral(), "RNG (Bio-CNG/LNG)": series(8), RD: series(1), "Petroleum diesel": neutral(),
+    SAF: series(3), Naphtha: series(5), Propane: series(4), Hydrogen: series(6), Projects: series(7) }[g.name] || neutral()));
+
+  function renderReport(p, body) {
+    const Q = p.quarterly, bal = balance(p), r = bankRatio(p);
+    if (!bal) return false;
+    if (bal.annual) return renderAnnualReport(p, body, bal, r);
+    const short = p.name.replace(/ (LCFS|CFP|CFS)$/, "");
+    const start = Math.max(+bal.deficits[0][0].slice(0, 4), new Date().getFullYear() - 11);
+    const lastD = bal.deficits.at(-1)[0];
+    const at = (arr, d) => (arr || []).find(([x]) => x === d)?.[1];
+    const prevD = bal.deficits.at(-2)?.[0], yoyD = bal.deficits.at(-5)?.[0];
+    const net = bal.credits.filter(([d]) => at(bal.deficits, d) != null).map(([d, v]) => [d, v - at(bal.deficits, d)]);
+    const cr = at(bal.credits, lastD), de = at(bal.deficits, lastD), nt = at(net, lastD), bk = at(bal.bank, lastD), rt = at(r.ratio, lastD);
+    body.appendChild(el("div", { className: "rhead" }, `<span class="brand">CARBON ACUMEN</span><span>${p.name} Update (${qLabel(lastD)})</span>`));
+
+    // 1. Net credit generation
+    let [a, b] = section(body, "Net Credit Generation",
+      `${qLabel(lastD)} net credit generation was <b>${nt >= 0 ? "+" : "−"}${fmtKMT(Math.abs(nt))}</b> (${nt >= 0 ? "added to" : "drawn from"} the bank), vs ${fmtKMT(at(net, prevD))} in ${prevD ? qLabel(prevD) : "the prior quarter"} and ${fmtKMT(at(net, yoyD))} a year earlier. Credits totaled ${fmtKMT(cr)} and deficits ${fmtKMT(de)}, bringing the credit bank to <b>${fmtMMT(bk)}</b>${bal.est ? " (estimated as cumulative credits − deficits since the program began)" : ""}.`,
+      [`${short} Quarterly Net Credit Generation vs Credit Bank`, `${short} Credits vs Deficits (1,000 MT)`]);
+    comboChart(a, { name: "Net credit generation (1,000 MT)", data: fromYear(net, start).map(([d, v]) => [d, K(v)]), color: neutral(), negColor: series(2) },
+      { name: "Credit bank (1,000 MT)", data: fromYear(bal.bank, start).map(([d, v]) => [d, K(v)]), color: series(3) });
+    linesChart(b, [{ name: "Credits", data: fromYear(bal.credits, start).map(([d, v]) => [d, K(v)]), color: series(6) }, { name: "Deficits", data: fromYear(bal.deficits, start).map(([d, v]) => [d, K(v)]), color: series(2) }]);
+
+    // 2. Credit bank vs price
+    const qp = quarterlyPrice(p.price);
+    const pNow = at(qp, lastD);
+    [a, b] = section(body, "Credit Bank vs Price",
+      `The bank/deficit ratio was <b>${fmt(rt, 2)} quarters</b> of deficits in the credit bank in ${qLabel(lastD)}, ${chgWord(rt, at(r.ratio, prevD))} from ${fmt(at(r.ratio, prevD), 2)} the quarter before and ${fmt(at(r.ratio, yoyD), 2)} a year earlier.${pNow != null ? ` The quarterly average credit price was $${fmt(pNow, 0)}/MT; the latest price is $${fmt(last(progPrice(p))?.[1], 0)}/MT (${last(progPrice(p))?.[0]}).` : ""} <i>Ratio = credit bank ÷ that quarter's deficit generation.</i>`,
+      [`${short} Quarterly Bank/Deficit Ratio vs Price`, `${short} Credit Price (${p.units ? p.units.split(" ")[0] : "$/MT"})`]);
+    comboChart(a, { name: "Bank/deficits (quarters)", data: fromYear(r.ratio, start), color: neutral() }, { name: "Avg credit price", data: fromYear(qp, start), color: series(6) }, 2, 0);
+    linesChart(b, [{ name: "Credit price", data: fromYear(progPrice(p), start), color: series(6) }], 2);
+
+    // 3. Credit generation by source
+    const csrc = { ...(Q["Credits"] || {}) };
+    Object.entries(Q["Electricity Credits"] || {}).forEach(([k, v]) => { if (!/^total/i.test(k)) csrc["Electricity: " + k] = v; });
+    Object.entries(Q["Project Type"] || {}).forEach(([k, v]) => { if (!/total|cumulative|administrat/i.test(k)) csrc["Project: " + k] = v; });
+    const cg = groupRows(csrc, CREDIT_GROUPS.map(([n, re]) => [n, re]).map(([n, re]) => [n, re && new RegExp(re.source.replace(/^/, ""), "i")])).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    const cgl = (n) => at(cg.find((g) => g.name === n)?.data, lastD), cgp = (n) => at(cg.find((g) => g.name === n)?.data, prevD);
+    const top = cg.map((g) => [g.name, at(g.data, lastD) || 0]).sort((x, y) => y[1] - x[1]);
+    [a, b] = section(body, "Credit Generation by Source",
+      `Credit generation was ${fmtKMT(cr)} in ${qLabel(lastD)}, ${chgWord(cr, at(bal.credits, prevD))} ${fmtKMT(Math.abs(cr - (at(bal.credits, prevD) || 0)))} QoQ and ${chgWord(cr, at(bal.credits, yoyD))} ${fmtKMT(Math.abs(cr - (at(bal.credits, yoyD) || 0)))} YoY. The largest sources were ${top.slice(0, 3).map(([n, v]) => `${n} (${fmtKMT(v)}, ${v >= (cgp(n) || 0) ? "+" : "−"}${fmt(K(Math.abs(v - (cgp(n) || 0))), 0)}k QoQ)`).join(", ")}.`,
+      [`${short} Quarterly Credit Generation (1,000 MT, stacked)`, `${short} Quarterly Credit Generation (1,000 MT, unstacked)`]);
+    stackedBars(a, cg, groupColors(cg));
+    linesChart(b, cg.map((g, i) => ({ name: g.name, data: g.data.map(([d, v]) => [d, K(v)]), color: groupColors(cg)[i] })));
+
+    // 4. Deficit generation by source
+    const dg = groupRows(Q["Deficits"], DEFICIT_GROUPS).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    const gl = at(dg.find((g) => g.name === "Gasoline")?.data, lastD), dl = at(dg.find((g) => g.name === "Diesel")?.data, lastD);
+    [a, b] = section(body, "Deficit Generation by Source",
+      `Deficit generation was ${fmtKMT(de)} in ${qLabel(lastD)}, ${chgWord(de, at(bal.deficits, prevD))} ${fmt(Math.abs((de / (at(bal.deficits, prevD) || de) - 1) * 100), 1)}% QoQ and ${chgWord(de, at(bal.deficits, yoyD))} ${fmt(Math.abs((de / (at(bal.deficits, yoyD) || de) - 1) * 100), 1)}% YoY. Gasoline generated ${fmtKMT(gl)} (${fmt(gl / de * 100, 0)}% of deficits) and diesel ${fmtKMT(dl)}.`,
+      [`${short} Quarterly Deficit Generation (1,000 MT, stacked)`, `${short} Quarterly Deficit Generation (1,000 MT, unstacked)`]);
+    stackedBars(a, dg, groupColors(dg));
+    linesChart(b, dg.map((g, i) => ({ name: g.name, data: g.data.map(([d, v]) => [d, K(v)]), color: groupColors(dg)[i] })));
+
+    // 5. Diesel pool: biomass-based diesel blend + seasonality
+    const V = Q["Total Volume by Fuel Type"] || Q["Total Volume"];
+    if (V) {
+      const rd = fromYear(sumRows(V, /renewable diesel/i), start), bio = fromYear(sumRows(V, /^biodiesel/i), start), dsl = fromYear(sumRows(V, /^diesel$/i), start);
+      const vm = (arr) => new Map(arr);
+      const [mr, mb, md] = [vm(rd), vm(bio), vm(dsl)];
+      const ds = dsl.map(([d]) => d).filter((d) => mr.has(d));
+      const tot = ds.map((d) => [d, (md.get(d) || 0) + (mr.get(d) || 0) + (mb.get(d) || 0)]);
+      const bbd = ds.map((d, i) => [d, +(((mr.get(d) || 0) + (mb.get(d) || 0)) / tot[i][1] * 100).toFixed(1)]);
+      const rdb = ds.map((d, i) => [d, +((mr.get(d) || 0) / tot[i][1] * 100).toFixed(1)]);
+      const T = at(tot, lastD);
+      [a, b] = section(body, "Biomass-Based Diesel Blend",
+        `The diesel pool (petroleum diesel, renewable diesel and biodiesel) was ${fmt((T || 0) / 1e6, 0)} million gallons in ${qLabel(lastD)}, with a biomass-based diesel blend of <b>${fmt(at(bbd, lastD), 0)}%</b> (renewable diesel ${fmt(at(rdb, lastD), 0)}%, ${fmt((mr.get(lastD) || 0) / 1e6, 0)} million gallons). A year earlier the BBD blend was ${fmt(at(bbd, yoyD), 0)}%.`,
+        [`${short} Quarterly Diesel Market (million gallons)`, `${short} Quarterly Biomass-Based Diesel Blend (% of diesel pool)`]);
+      const M6 = (v) => v / 1e6;
+      const dgroups = [{ name: "RD", data: rd }, { name: "Biodiesel", data: bio }, { name: "Petroleum diesel", data: dsl }];
+      stackedBars(a, dgroups, groupColors(dgroups), M6, 0);
+      linesChart(b, [{ name: "BBD blend", data: bbd, color: series(6) }, { name: "RD blend", data: rdb, color: series(1) }], 1);
+      const yrs = [...new Set(tot.map(([d]) => +d.slice(0, 4)))].slice(-7);
+      [a] = section(body, "Diesel Seasonality", "", [`${short} Total Diesel Volume (million gallons; diesel, renewable diesel, biodiesel)`]);
+      seasonChart(a, tot.map(([d, v]) => [d, M6(v)]), yrs, 0);
+    }
+
+    // 6. EV credit generation by source
+    const esrc = Q["Electricity Credits"] || Object.fromEntries(Object.entries(Q["Credits"] || {}).filter(([k]) => /electric|resid.*ev/i.test(k)));
+    const eg = groupRows(esrc, [["HDV", /hdv/i], ["Residential", /(?<!non-?)resid/i], ["LDV/MDV (non-residential)", /on-?road|non-?resid|fast charg|infrastructure/i], ["Fixed guideway", /fixed guide/i], ["eForklifts", /forklift/i], ["Other offroad", /off-?road|eogv|eche|etru|egse/i], ["Other", null]]).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    if (eg.length) {
+      const ecol = eg.map((g, i) => [series(3), series(5), series(1), series(6), series(8), series(4), neutral()][["Residential", "LDV/MDV (non-residential)", "HDV", "Fixed guideway", "eForklifts", "Other offroad", "Other"].indexOf(g.name)] || neutral());
+      const et = eg.reduce((s2, g) => s2 + (at(g.data, lastD) || 0), 0), ep = eg.reduce((s2, g) => s2 + (at(g.data, prevD) || 0), 0);
+      [a, b] = section(body, "EV Credit Generation by Source", `Electricity generated ${fmtKMT(et)} of credits in ${qLabel(lastD)}, ${chgWord(et, ep)} from ${fmtKMT(ep)} the quarter before.`,
+        [`${short} Quarterly Electricity Credit Generation (1,000 MT, stacked)`, `${short} Quarterly Electricity Credit Generation (1,000 MT, unstacked)`]);
+      stackedBars(a, eg, ecol);
+      linesChart(b, eg.map((g, i) => ({ name: g.name, data: g.data.map(([d, v]) => [d, K(v)]), color: ecol[i] })));
+    }
+
+    // 7. CNG/LNG and other credit-generating fuels
+    const ng = groupRows(Q["Credits"], [["RNG (Bio-CNG/LNG)", /bio-?cng|bio-?lng|biomethane/i], ["Fossil CNG/LNG", /fossil (cng|lng)/i]]).filter((g) => g.name).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    const ngv = V ? groupRows(V, [["RNG (Bio-CNG/LNG)", /bio-?cng|bio-?lng/i], ["Fossil CNG/LNG", /fossil (cng|lng)/i]]).map((g) => ({ ...g, data: fromYear(g.data, start) })) : [];
+    if (ng.length) {
+      [a, b] = section(body, "CNG/LNG Credit Generation & Volumes", "", [`${short} CNG/LNG Credit Generation (1,000 MT)`, `${short} CNG/LNG Volume by Source (millions, as reported)`]);
+      stackedBars(a, ng, groupColors(ng));
+      if (ngv.length) stackedBars(b, ngv, groupColors(ngv), (v) => v / 1e6, 1); else b.remove();
+    }
+    const og = groupRows(Q["Credits"], [["SAF", /jet/i], ["Naphtha", /naphtha/i], ["Propane", /propane|petroleum gas/i], ["Hydrogen", /hydrogen/i]]).filter((g) => ["SAF", "Naphtha", "Propane", "Hydrogen"].includes(g.name)).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    const pg = groupRows(Q["Project Type"], [["Projects", null]]).map((g) => ({ ...g, data: fromYear(g.data, start) }));
+    const prj = Object.entries(Q["Project Type"] || {}).filter(([k, v]) => !/total|cumulative|administrat/i.test(k) && v.some(([, x]) => x)).map(([k, v]) => ({ name: k.replace(/ Credits?$/, ""), data: fromYear(v, start) }));
+    if (og.length || prj.length) {
+      const titles = [og.length && `${short} Other Credit Generation (1,000 MT: SAF, naphtha, propane, hydrogen)`, prj.length && `${short} Project Credit Generation (1,000 MT)`].filter(Boolean);
+      const boxes = section(body, "Other Credit Generating Fuels & Projects", "", titles);
+      let i = 0;
+      if (og.length) stackedBars(boxes[i++], og, groupColors(og));
+      if (prj.length) stackedBars(boxes[i], prj, prj.map((_, j) => series(j + 1)));
+    }
+
+    // 8. Carbon intensity by fuel
+    const ci = {};
+    Object.entries(Q).filter(([k]) => /\bci\b/i.test(k)).forEach(([, sec]) => Object.entries(sec).forEach(([k, v]) => { ci[k] = v; }));
+    const cik = Object.keys(ci).filter((k) => ci[k].length && /ethanol|biodiesel|renewable diesel|bio-?cng|electric/i.test(k));
+    if (cik.length) {
+      [a] = section(body, "Carbon Intensity by Fuel", "", [`${short} Average Fuel Carbon Intensity (gCO2e/MJ)`]);
+      const cc = { Ethanol: series(4), Biodiesel: series(6), "Renewable Diesel": series(1), Electricity: series(3) };
+      linesChart(a, cik.map((k, i) => ({ name: k, data: fromYear(ci[k], start), color: cc[k] || [series(8), series(5), series(7)][i % 3] })), 0);
+    }
+    if (p.quarterly_source) body.appendChild(el("p", { className: "muted small" }, `Source: <a href="${p.quarterly_source}" target="_blank" rel="noopener">${p.quarterly_source.split("/").pop()}</a>${p.source && p.source !== p.quarterly_source ? ` · <a href="${p.source}" target="_blank" rel="noopener">prices</a>` : ""}`));
+    return true;
+  }
+
+  function renderAnnualReport(p, body, bal, r) {
+    const A = p.annual["Credit market (t CO2e)"];
+    const credits = addSeries(A["Credits from fuel supply"] || [], A["Credits from initiative agreements"]);
+    const debits = (A["Debits from fuel supply"] || []).map(([d, v]) => [d, Math.abs(v)]);
+    const net = A["Surplus credits (debits)"] || [];
+    const yr = (d) => d.slice(0, 4), lastD = net.at(-1)[0], at = (arr, d) => (arr || []).find(([x]) => x === d)?.[1];
+    body.appendChild(el("div", { className: "rhead" }, `<span class="brand">CARBON ACUMEN</span><span>${p.name} Update (${yr(lastD)})</span>`));
+    let [a, b] = section(body, "Net Credit Generation & Bank",
+      `${yr(lastD)} net credit generation was <b>${at(net, lastD) >= 0 ? "+" : "−"}${fmtKMT(Math.abs(at(net, lastD)))}</b>, bringing the bank to ${fmtMMT(at(bal.bank, lastD))}. Credits (incl. initiative agreements) were ${fmtMMT(at(credits, lastD))} and debits ${fmtMMT(at(debits, lastD))}.`,
+      [`BC LCFS Credits, Deficits, Bank (1,000 MT)`, `BC LCFS Annual Net Credit Generation vs Bank (1,000 MT)`]);
+    linesChart(a, [{ name: "Credits", data: credits.map(([d, v]) => [d, K(v)]), color: series(6) }, { name: "Deficits", data: debits.map(([d, v]) => [d, K(v)]), color: series(2) }, { name: "Bank", data: bal.bank.map(([d, v]) => [d, K(v)]), color: series(3) }]);
+    comboChart(b, { name: "Net credits", data: net.map(([d, v]) => [d, K(v)]), color: neutral(), negColor: series(2) }, { name: "Credit bank", data: bal.bank.map(([d, v]) => [d, K(v)]), color: series(3) });
+    const ap = quarterlyPrice(p.price, true);
+    [a] = section(body, "Credit Bank vs Price",
+      `At the end of ${yr(lastD)} the bank held <b>${fmt(at(r.ratio, lastD), 1)} quarters</b> of deficits (bank ÷ a quarter of the year's debits). The ${yr(lastD)} average credit price was C$${fmt(at(ap, lastD), 0)}/MT.`,
+      [`BC LCFS Bank/Deficit Ratio vs Price (quarters; C$/MT)`]);
+    comboChart(a, { name: "Bank to deficits (quarters)", data: r.ratio, color: neutral() }, { name: "Avg price (C$/MT)", data: ap, color: series(6) }, 1, 0);
+    const F = p.annual["Net credits (debits) by fuel (t CO2e)"];
+    if (F) {
+      const pos = Object.entries(F).filter(([, v]) => v.some(([, x]) => x > 0));
+      const grp = [["Renewable diesel", /hdrd|renewable diesel/i], ["Electricity", /electric/i], ["RNG", /rng|renewable natural|biomethane/i], ["Biodiesel", /biodiesel/i], ["Ethanol", /ethanol/i], ["Other", null]];
+      const cg = groupRows(Object.fromEntries(pos.map(([k, v]) => [k, v.map(([d, x]) => [d, Math.max(0, x)])])), grp);
+      const dg = groupRows(Object.fromEntries(Object.entries(F).filter(([k]) => /^(diesel|gasoline|jet) \(/i.test(k)).map(([k, v]) => [k, v.map(([d, x]) => [d, Math.max(0, -x)])])), DEFICIT_GROUPS);
+      const boxes = section(body, "Credit & Deficit Generation by Source", "", [`BC LCFS Credit Generation by Fuel (1,000 MT, fuel supply)`, `BC LCFS Deficit Generation (1,000 MT)`]);
+      stackedBars(boxes[0], cg, groupColors(cg)); stackedBars(boxes[1], dg, groupColors(dg));
+    }
+    if (p.annual_source) body.appendChild(el("p", { className: "muted small" }, `Source: <a href="${p.annual_source}" target="_blank" rel="noopener">BC Information Bulletin RLCF-007</a> · prices: BC credit market data`));
+    return true;
+  }
+
   function renderPrograms() {
     const progs = programs();
     const pc = makeChart($("#progPrice")); const leg = [];
@@ -418,6 +665,7 @@
     const body = $("#progBody"); body.innerHTML = "";
     if (!p) return;
     if (p.note) body.appendChild(el("div", { className: "note" }, p.note));
+    if (renderReport(p, body)) return;
     // Bank ratio against price for this program: two stacked charts, same dates.
     const r = bankRatio(p);
     if (r && r.ratio.length) {
@@ -617,7 +865,8 @@
     const srcs = [...new Set(names.filter((n) => D[n]).map((n) => D[n].source.replace(/\s*\(https?:[^)]*\)/, "")))];
     $("#sources").innerHTML = "Sources: " + srcs.join(" · ") +
       ". Charts by <a href=\"https://www.tradingview.com/\" target=\"_blank\" rel=\"noopener\">TradingView Lightweight Charts</a>. Not investment advice.";
-    const start = location.hash.slice(1);
+    const [start, prog] = decodeURIComponent(location.hash.slice(1)).split("/");  // e.g. #programs/Oregon
+    if (prog) { const m = programs().find((x) => x.name.toLowerCase().includes(prog.toLowerCase())); if (m) progSel = m.name; }
     showTab(renderers[start] ? start : start === "credits" ? "rfs" : "overview");
   }
   init();
