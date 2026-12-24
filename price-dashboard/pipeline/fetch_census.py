@@ -36,7 +36,8 @@ def pull(key: str, flow: str, prefix: str, start: str, by: str = "CTY") -> list[
     by="CTY" gives countries; by="DIST" gives customs districts (all countries)."""
     com, val, qty = FIELDS[flow]
     place = ("CTY_CODE", "CTY_NAME") if by == "CTY" else ("DISTRICT", "DIST_NAME")
-    params = {"get": f"{com},{place[0]},{place[1]},{val},{qty},UNIT_QY1", "time": f"from {start}",
+    cif = ",GEN_CIF_MO" if flow == "imports" else ""   # CIF = customs value + freight + insurance (imports only)
+    params = {"get": f"{com},{place[0]},{place[1]},{val},{qty},UNIT_QY1{cif}", "time": f"from {start}",
               "COMM_LVL": "HS10", com: prefix if len(prefix) == 10 else f"{prefix}*", "key": key}
     if by == "DIST":
         params["DISTRICT"] = "*"
@@ -51,8 +52,9 @@ def pull(key: str, flow: str, prefix: str, start: str, by: str = "CTY") -> list[
             rows = r.json()
             head = rows[0]
             ix = {k: head.index(k) for k in (com, place[0], place[1], val, qty, "UNIT_QY1", "time")}
+            ci = head.index("GEN_CIF_MO") if cif else None
             return [[x[ix[com]], x[ix[place[0]]], x[ix[place[1]]], float(x[ix[val]] or 0), float(x[ix[qty]] or 0),
-                     x[ix["UNIT_QY1"]], x[ix["time"]]] for x in rows[1:]]
+                     x[ix["UNIT_QY1"]], x[ix["time"]], float(x[ci] or 0) if ci is not None else None] for x in rows[1:]]
         except (requests.RequestException, ValueError) as e:
             if i == 2:
                 raise
@@ -83,9 +85,10 @@ def build(rows: list[list], top_n: int, places: str = "CTY") -> dict | None:
         return None
     unit = max(by_unit, key=by_unit.get)
     label, f = UNITS[unit]
-    tot = defaultdict(lambda: [0.0, 0.0])
-    cty = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0]))
-    for com, code, name, v, q, u, t in rows:
+    has_cif = any(r[7] is not None for r in rows)
+    tot = defaultdict(lambda: [0.0, 0.0, 0.0])
+    cty = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    for com, code, name, v, q, u, t, c in rows:
         if u != unit:
             continue
         if code == "-":
@@ -96,14 +99,16 @@ def build(rows: list[list], top_n: int, places: str = "CTY") -> dict | None:
             continue
         a[0] += q * f
         a[1] += v
+        a[2] += c or 0
     months = sorted(tot)
     if not months:
         return None
     recent = set(months[-24:])
-    rank = sorted(cty, key=lambda n: -sum(q for t, (q, v) in cty[n].items() if t in recent))
-    top = [n for n in rank[:top_n] if sum(q for t, (q, v) in cty[n].items() if t in recent) > 0]
-    ser = lambda m: [[month_end(t), round(m[t][0], 3), round(m[t][1])] for t in months if t in m]
-    other = {t: [tot[t][0] - sum(cty[n][t][0] for n in top if t in cty[n]), tot[t][1] - sum(cty[n][t][1] for n in top if t in cty[n])] for t in months}
+    rank = sorted(cty, key=lambda n: -sum(q for t, (q, *_) in cty[n].items() if t in recent))
+    top = [n for n in rank[:top_n] if sum(q for t, (q, *_) in cty[n].items() if t in recent) > 0]
+    # [date, quantity, value, CIF value (imports only)]
+    ser = lambda m: [[month_end(t), round(m[t][0], 3), round(m[t][1])] + ([round(m[t][2])] if has_cif else []) for t in months if t in m]
+    other = {t: [tot[t][i] - sum(cty[n][t][i] for n in top if t in cty[n]) for i in range(3)] for t in months}
     return {"unit": label, "hs_unit": unit, "total": ser(tot),
             "countries": [{"name": n, "data": ser(cty[n])} for n in top] + [{"name": "Other", "data": ser(other)}]}
 

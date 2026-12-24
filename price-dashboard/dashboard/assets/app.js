@@ -1144,8 +1144,20 @@
     const g1 = groups(p.countries || []);
     stackedBars(mk(`${opts.label} by country (${unit} per month)`), g1, g1.map((g, i) => ccol(g.name, i)), (v) => v, dp);
     if (p.districts?.length) { const g2 = groups(p.districts); stackedBars(mk(`${opts.label} by ${opts.place || "customs district"} (${unit} per month)`), g2, g2.map((g, i) => ccol(g.name, i)), (v) => v, dp); }
-    const price = inRangeQ((p.total || []).filter(([, q]) => q > 0).map(([d, q, v]) => [d, +opts.price(q, v).toFixed(opts.pdp)]));
-    linesChart(mk(`Implied ${opts.label.toLowerCase()} price, value ÷ quantity (${opts.punit})`), [{ name: opts.punit, data: price, color: series(2) }], opts.pdp);
+    const px = (arr, k = 2, minQ = 0.001) => inRangeQ((arr || []).filter((r) => r[1] > minQ && r[k] != null).map((r) => [r[0], +opts.price(r[1], r[k]).toFixed(opts.pdp)]));
+    if (!opts.split) {
+      const price = px(p.total);
+      linesChart(mk(`Implied ${opts.label.toLowerCase()} price, value ÷ quantity (${opts.punit})`), [{ name: opts.punit, data: price, color: series(2) }], opts.pdp);
+      return;
+    }
+    // Price by origin and by district, goods value and CIF: one line per top country/district plus the all-imports average.
+    const hasCif = (p.total || []).some((r) => r[3] != null);
+    const lines = (arr, k) => [{ name: "All imports", data: px(p.total, k), color: neutral(), extra: { lineStyle: 2 } },
+      ...(arr || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, k, 0.05), color: ccol(c.name, i) }))];   // skip months under 50 t, where one cargo swings the price
+    const sets = [["origin country", p.countries], ["customs district", p.districts]];
+    [[2, "goods value"], ...(hasCif ? [[3, "CIF"]] : [])].forEach(([k, what]) => {
+      sets.forEach(([by, arr]) => { if (arr?.length) linesChart(mk(`Import price by ${by}, ${what} (${opts.punit})`), lines(arr, k), opts.pdp); });
+    });
   }
   function renderCensus() {
     const box = $("#censusBody"), pk = $("#censusPicker"), ex = $("#censusExports"); if (!box) return;
@@ -1161,7 +1173,7 @@
     box.innerHTML = "";
     if (p) {
       const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
-      tradeBlock(grid, p, { label: "Imports", price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "¢/lb", pdp: 1 });
+      tradeBlock(grid, p, { label: "Imports", split: true, price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "¢/lb", pdp: 1 });
     }
     ex.innerHTML = "";
     C.products.filter((x) => x.flow === "exports" && x.total).forEach((x) => {
@@ -1171,7 +1183,7 @@
       tradeBlock(grid, x, { label: "Exports", qf: toGal, unit: "million gal", dp: 1, price: (q, v) => v / (toGal(q) * 1e6), punit: "$/gal", pdp: 2 });
     });
     const hs = (h) => h.length === 10 ? `${h.slice(0, 4)}.${h.slice(4, 6)}.${h.slice(6)}` : h.length > 4 ? `${h.slice(0, 4)}.${h.slice(4)}` : h;
-    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports at customs value; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
+    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value, which leaves out freight, insurance and duty; CIF adds international freight and insurance but still leaves out duty. Price lines skip months under 50 t for a country or district; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
   }
 
   let caSel = null;
