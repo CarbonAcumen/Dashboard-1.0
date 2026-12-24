@@ -22,12 +22,12 @@
 
   <nav class="tabs" role="tablist" aria-label="Dashboard sections">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
+    <button role="tab" data-tab="programs">LCFS Programs</button>
     <button role="tab" data-tab="rfs">RFS &amp; RINs</button>
-    <button role="tab" data-tab="programs">Clean Fuel Programs</button>
     <button role="tab" data-tab="rd">RD Value Stack</button>
+    <button role="tab" data-tab="fundamentals">Import/Export</button>
+    <button role="tab" data-tab="cot">Positioning (CFTC)</button>
     <button role="tab" data-tab="equities">Equities</button>
-    <button role="tab" data-tab="fundamentals">Fundamentals</button>
     <button role="tab" data-tab="news">News</button>
   </nav>
 
@@ -44,15 +44,12 @@
   <main>
     <section id="tab-overview" class="tab on">
       <div class="tiles" id="tiles"></div>
-      <h2>COT screener <span class="muted">speculator net positions (managed money; leveraged funds for financials), latest report</span></h2>
+      <h2 class="sec-break">Charts <span class="muted">same order as the cards above; futures are Yahoo Finance continuous contracts, daily settle</span></h2>
+      <div class="grid" id="ovCharts"></div>
+      <h2>Other futures</h2>
+      <div class="grid" id="ovOther"></div>
+      <h2 class="sec-break">COT screener <span class="muted">speculator net positions (managed money; leveraged funds for financials), latest report</span></h2>
       <div class="table-wrap"><table id="cotScreener" class="data"></table></div>
-      <h2 class="sec-break">Futures &amp; spreads</h2>
-      <h2>Front-month futures <span class="muted">Yahoo Finance continuous contracts, daily settle</span></h2>
-      <div class="grid" id="futGrid"></div>
-      <h2>Spreads</h2>
-      <div class="grid" id="spreadGrid"></div>
-      <h2>RIN spreads <span class="muted">EPA current-year vintage, 4-week average (switch on the RFS &amp; RINs tab), and ICE futures for the same contract month, $/RIN</span></h2>
-      <div class="grid" id="rinSpreadGrid"></div>
     </section>
 
 
@@ -79,14 +76,13 @@
       <h2>RINs available by vintage vs finalized RVO <span class="muted">EMTS, million RINs; 2026 generation on a trailing-12-month basis</span></h2>
       <div class="table-wrap"><table id="rinAvail" class="data"></table></div>
       <p class="muted small" id="rinTableNote"></p>
-      <div id="iceRinBlock"></div>
       <div id="manualBlock"></div>
     </section>
 
     <section id="tab-programs" class="tab">
       <div class="two">
         <div>
-          <h2>Credit prices by program <span class="muted">since 2019; CA, OR, WA weekly; BC, Canada monthly; $/t (BC, Canada C$/t)</span></h2>
+          <h2>Credit prices by program <span class="muted">monthly volume-weighted average since 2019; $/t (BC, Canada C$/t)</span></h2>
           <div class="card"><div class="chart tall" id="progPrice"></div><div class="legend" id="progPriceLegend"></div></div>
         </div>
         <div>
@@ -96,20 +92,6 @@
       </div>
       <p class="muted small" id="bankNote"></p>
       <p class="links"><span class="muted">ICE futures:</span> <a href="https://www.ice.com/products/68358300/California-Low-Carbon-Fuel-Standard-Credit-OPIS-Future/data" target="_blank" rel="noopener">California LCFS Credit (OPIS) futures ↗</a></p>
-      <h2>Credit trades vs the average <span class="muted">each dot is one reported transfer, sized by credits; the line is the volume-weighted average</span></h2>
-      <div class="row-controls">
-        <span class="seg" role="group" aria-label="Average line"><button data-trper="w" class="on">Weekly average</button><button data-trper="m">Monthly average</button></span>
-        <span class="seg" role="group" aria-label="Dot size"><button data-trsize="v" class="on">Dots sized by volume</button><button data-trsize="e">Equal dots</button></span>
-      </div>
-      <div class="trgrid" id="tradeGrid"></div>
-      <p class="muted small">California, Oregon and Washington publish every transfer. California is split by transfer type: Type 1 settle within 10 days of agreement (spot); Type 2 are priced at an earlier agreement; the red line in each averages only that type, and the dashed gray line averages all California trades. Type 3 trades are left out. British Columbia publishes monthly averages only, and Canada's CFR monthly averages with the low and high. Transfers under $1 are left out; the price axis is cut at the 1st and 99th percentile, and trades beyond it sit on the edge as open dots. Trades are kept from January of last year.</p>
-      <div class="two">
-        <div>
-          <h2>California LCFS credit price <span class="muted">CARB weekly average since 2019, $/t</span></h2>
-          <div class="card"><div class="chart" id="lcfsPrice"></div><div class="legend" id="lcfsLegend"></div></div>
-        </div>
-        <div id="iceLcfsBlock"></div>
-      </div>
       <div class="row-controls" id="progPicker" role="group" aria-label="Program"></div>
       <div id="progBody"></div>
     </section>
@@ -134,14 +116,20 @@
     </section>
 
     <section id="tab-fundamentals" class="tab">
-      <h2>EIA weekly fundamentals <span class="muted">United States</span></h2>
+      <h2>US imports <span class="muted">Census Bureau monthly trade data, feedstocks</span></h2>
+      <div class="row-controls" id="censusPicker" role="group" aria-label="Product"></div>
+      <div id="censusBody"></div>
+      <h2 class="sec-break">Canada imports <span class="muted">Statistics Canada, feedstocks</span></h2>
+      <div class="row-controls" id="caPicker" role="group" aria-label="Product"></div>
+      <div id="caImports"></div>
+      <p class="muted small" id="caNote"></p>
+      <h2 class="sec-break">US exports <span class="muted">Census Bureau monthly trade data, renewable diesel and biodiesel</span></h2>
+      <div id="censusExports"></div>
+      <p class="muted small" id="censusNote"></p>
+      <h2 class="sec-break">EIA weekly fundamentals <span class="muted">United States</span></h2>
       <div class="grid" id="eiaGrid"></div>
       <h2>California refineries <span class="muted">CEC Weekly Fuels Watch, thousand barrels (production per week; stocks at week end)</span></h2>
       <div class="grid" id="cecGrid"></div>
-      <h2>US imports &amp; exports <span class="muted">Census Bureau monthly trade data, biofuels and feedstocks, by country</span></h2>
-      <div class="row-controls" id="censusPicker" role="group" aria-label="Product"></div>
-      <div id="censusBody"></div>
-      <p class="muted small" id="censusNote"></p>
     </section>
 
     <section id="tab-news" class="tab">
@@ -159,6 +147,9 @@
         <button data-rdview="q">Quarterly</button>
       </span></div>
       <div class="card"><div class="chart tall" id="rdChart"></div><div class="legend" id="rdLegend"></div></div>
+      <h2>RD value stack <span class="muted">NYMEX ULSD + 1.7 × D4 RIN + blender's tax credit, $/gal</span></h2>
+      <div class="card"><div class="chart tall" id="vsChart"></div><div class="legend" id="vsLegend"></div></div>
+      <p class="muted small">ULSD is the front-month NYMEX settle; the D4 RIN is EPA's current-year vintage price (4-week average, or weekly per the RFS &amp; RINs toggle), carried forward between weekly prints. The $1/gal blender's tax credit counts through 2024 and is zero from 2025, when it was replaced by the 45Z producer credit, which depends on each plant's carbon intensity and is left out. LCFS value is not included.</p>
       <div class="two">
         <div>
           <h2>Valero DGD indicator, weekly <span class="muted">$/gal</span></h2>
@@ -169,6 +160,12 @@
           <div class="table-wrap"><table id="rdTable" class="data"></table></div>
         </div>
       </div>
+      <h2>Canada vs US diesel <span class="muted">Vancouver, Toronto and Montreal rack vs NYMEX ULSD 2nd month, US$/gal</span></h2>
+      <div class="rcharts two-col">
+        <div class="rchart"><div class="rtitle">Rack diesel vs NYMEX ULSD (US$/gal)</div><div class="chart" id="rackChart"></div><div class="legend"></div></div>
+        <div class="rchart"><div class="rtitle">Rack minus NYMEX ULSD (US$/gal)</div><div class="chart" id="rackSpread"></div><div class="legend"></div></div>
+      </div>
+      <p class="muted small" id="rackNote"></p>
       <h2>Value stack inputs <span class="muted">weekly averages from Valero's Key Commodity Prices file</span></h2>
       <div class="grid" id="rdInputs"></div>
       <p class="muted small" id="rdNote"></p>

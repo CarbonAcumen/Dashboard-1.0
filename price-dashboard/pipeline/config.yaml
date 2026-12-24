@@ -34,6 +34,7 @@ spreads:
   - {name: "HOBO (ULSD - Soy Oil) $/gal", expr: "HO=F - ZL=F*7.5/100"}
   - {name: "RBOB crack vs WTI $/bbl",     expr: "RB=F*42 - CL=F"}
   - {name: "ULSD crack vs WTI $/bbl",     expr: "HO=F*42 - CL=F"}
+  - {name: "WTI 3:2:1 crack $/bbl",       expr: "(2*RB=F*42 + HO=F*42 - 3*CL=F)/3"}
 
 # CFTC Commitments of Traders. "match" is a case-insensitive substring of the
 # CFTC market name; "code" (CFTC contract market code) wins if given.
@@ -169,15 +170,34 @@ rd_margins:
   p66_base: https://s22.q4cdn.com/128149789/files/content_files
   hfs_base: https://s29.q4cdn.com/382181944/files/content_files
 
-# US imports/exports of biofuels and feedstocks (Census trade API; needs CENSUS_API_KEY)
+# US imports/exports of biofuels and feedstocks (Census trade API; needs CENSUS_API_KEY).
+# hs: 10-digit codes match exactly, shorter ones are prefixes.
 census:
   start: "2019-01"
   top_countries: 6
   products:
-    - {key: uco, name: "Used cooking oil & other fats (HS 1518)", hs: ["1518"], note: "HS 1518 is a catch-all that includes used cooking oil; it is the closest Census proxy for UCO."}
-    - {key: tallow, name: "Tallow & bovine fats (HS 1502)", hs: ["1502"]}
-    - {key: soy, name: "Soybean oil (HS 1507)", hs: ["1507"]}
-    - {key: canola, name: "Canola / rapeseed oil (HS 1514)", hs: ["1514"]}
-    - {key: corn, name: "Corn oil (HS 1515.2x)", hs: ["15152"]}
-    - {key: ethanol, name: "Ethanol, undenatured & denatured (HS 2207)", hs: ["2207"], note: "Beverage ethanol reported in proof liters is left out."}
-    - {key: biodiesel, name: "Biodiesel & blends (HS 3826)", hs: ["3826"]}
+    - {key: tallow, flow: imports, name: "Inedible tallow (HS 1502.10.0040)", hs: ["1502100040"]}
+    - {key: uco, flow: imports, name: "Used cooking oil & other fats (HS 1518)", hs: ["1518"], note: "HS 1518 is a catch-all that includes used cooking oil; it is the closest Census proxy for UCO."}
+    - {key: soy, flow: imports, name: "Soybean oil (HS 1507)", hs: ["1507"]}
+    - {key: canola, flow: imports, name: "Canola / rapeseed oil (HS 1514)", hs: ["1514"]}
+    - {key: corn, flow: imports, name: "Corn oil, other than crude (HS 1515.29)", hs: ["151529"]}
+    - {key: rd, flow: exports, name: "Renewable diesel (Schedule B 2710.19.4550)", hs: ["2710194550"], note: "Schedule B 2710.19.4550: other renewable fuel, not less than 51% biofuel (renewable diesel)."}
+    - {key: biodiesel, flow: exports, name: "Biodiesel & blends (HS 3826)", hs: ["3826"]}
+
+# Canada vs US diesel: NRCan city prices (rack = retail - taxes - marketing margin) vs NYMEX ULSD 2nd month
+canada_racks:
+  page: https://www2.nrcan.gc.ca/eneene/sources/pripri/prices_bycity_e.cfm
+  product_id: 5          # diesel
+  years: 4
+  cities: {Vancouver: 2, Montreal: 28, Toronto: 17}
+
+# Canadian imports (Statistics Canada CIMT yearly zips, HS10, by country and province)
+statcan:
+  start_year: 2019
+  top_countries: 6
+  products:
+    - {key: soy_refined, name: "Soybean oil, refined (1507.90.00.00)", hs: ["1507900000"]}
+    - {key: soy_crude, name: "Soybean oil, crude (1507.10.00.00)", hs: ["1507100000"]}
+    - {key: tallow, name: "Tallow, inedible (1502.10.00.20)", hs: ["1502100020"]}
+    - {key: corn, name: "Corn oil, crude (1515.21.00.00)", hs: ["1515210000"]}
+    - {key: uco, name: "Used cooking oil and other fats (1518.00.00.90)", hs: ["1518000090"]}

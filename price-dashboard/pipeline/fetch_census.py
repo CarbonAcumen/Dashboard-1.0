@@ -27,13 +27,19 @@ FIELDS = {
     "exports": ("E_COMMODITY", "ALL_VAL_MO", "QTY_1_MO"),
 }
 # Quantity unit -> (dashboard unit, factor)
-UNITS = {"KG": ("thousand t", 1e-6), "T": ("thousand t", 1e-3), "L": ("million gal", 1 / 3.785411784 / 1e6)}
+UNITS = {"KG": ("thousand t", 1e-6), "T": ("thousand t", 1e-3), "L": ("million gal", 1 / 3.785411784 / 1e6),
+         "BBL": ("million gal", 42 / 1e6)}
 
 
-def pull(key: str, flow: str, prefix: str, start: str) -> list[list]:
+def pull(key: str, flow: str, prefix: str, start: str, by: str = "CTY") -> list[list]:
+    """HS10 rows for a code (10 digits) or prefix: [code, place code, place name, value, qty, unit, month].
+    by="CTY" gives countries; by="DIST" gives customs districts (all countries)."""
     com, val, qty = FIELDS[flow]
-    params = {"get": f"{com},CTY_CODE,CTY_NAME,{val},{qty},UNIT_QY1", "time": f"from {start}",
-              "COMM_LVL": "HS10", com: f"{prefix}*", "key": key}
+    place = ("CTY_CODE", "CTY_NAME") if by == "CTY" else ("DISTRICT", "DIST_NAME")
+    params = {"get": f"{com},{place[0]},{place[1]},{val},{qty},UNIT_QY1", "time": f"from {start}",
+              "COMM_LVL": "HS10", com: prefix if len(prefix) == 10 else f"{prefix}*", "key": key}
+    if by == "DIST":
+        params["DISTRICT"] = "*"
     for i in range(3):
         try:
             r = requests.get(f"{BASE}/{flow}/hs", params=params, timeout=240, allow_redirects=False)
@@ -44,8 +50,8 @@ def pull(key: str, flow: str, prefix: str, start: str) -> list[list]:
             r.raise_for_status()
             rows = r.json()
             head = rows[0]
-            ix = {k: head.index(k) for k in (com, "CTY_CODE", "CTY_NAME", val, qty, "UNIT_QY1", "time")}
-            return [[x[ix[com]], x[ix["CTY_CODE"]], x[ix["CTY_NAME"]], float(x[ix[val]] or 0), float(x[ix[qty]] or 0),
+            ix = {k: head.index(k) for k in (com, place[0], place[1], val, qty, "UNIT_QY1", "time")}
+            return [[x[ix[com]], x[ix[place[0]]], x[ix[place[1]]], float(x[ix[val]] or 0), float(x[ix[qty]] or 0),
                      x[ix["UNIT_QY1"]], x[ix["time"]]] for x in rows[1:]]
         except (requests.RequestException, ValueError) as e:
             if i == 2:
@@ -65,7 +71,7 @@ def month_end(ym: str) -> str:
     return f"{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
 
 
-def build(rows: list[list], top_n: int) -> dict | None:
+def build(rows: list[list], top_n: int, places: str = "CTY") -> dict | None:
     if not rows:
         return None
     # Main unit = the quantity unit carrying the most value; other HS10 lines are left out.
@@ -84,7 +90,7 @@ def build(rows: list[list], top_n: int) -> dict | None:
             continue
         if code == "-":
             a = tot[t]
-        elif is_country(code):
+        elif (is_country(code) if places == "CTY" else code.isdigit()):
             a = cty[name.title()][t]
         else:
             continue
@@ -109,22 +115,29 @@ def main():
         return
     cfg = load_config()["census"]
     start, top_n = cfg.get("start", "2019-01"), cfg.get("top_countries", 6)
-    jobs = [(p["key"], flow, pre) for p in cfg["products"] for flow in ("imports", "exports") for pre in p["hs"]]
+    jobs = []
+    for p in cfg["products"]:
+        for pre in p["hs"]:
+            jobs.append((p["key"], p["flow"], pre, "CTY"))
+            if p["flow"] == "imports" and p.get("districts", True):
+                jobs.append((p["key"], p["flow"], pre, "DIST"))
     with ThreadPoolExecutor(max_workers=4) as ex:
-        results = list(ex.map(lambda j: pull(key, j[1], j[2], start), jobs))
+        results = list(ex.map(lambda j: pull(key, j[1], j[2], start, j[3]), jobs))
     got = defaultdict(list)
-    for (k, flow, _), rows in zip(jobs, results):
-        got[(k, flow)].extend(rows)
+    for (k, flow, _, by), rows in zip(jobs, results):
+        got[(k, by)].extend(rows)
     products, latest = [], ""
     for p in cfg["products"]:
-        rec = {"key": p["key"], "name": p["name"], "hs": p["hs"], "note": p.get("note", "")}
-        for flow in ("imports", "exports"):
-            b = build(got[(p["key"], flow)], top_n)
-            if b:
-                rec[flow] = b
-                latest = max(latest, b["total"][-1][0])
+        rec = {"key": p["key"], "name": p["name"], "flow": p["flow"], "hs": p["hs"], "note": p.get("note", "")}
+        b = build(got[(p["key"], "CTY")], top_n)
+        if b:
+            rec.update(b)
+            latest = max(latest, b["total"][-1][0])
+            d = build(got[(p["key"], "DIST")], top_n, "DIST")
+            if d:
+                rec["districts"] = d["countries"]
         products.append(rec)
-        print(f"  {p['name']}: imports {len(rec.get('imports', {}).get('total', []))} months, exports {len(rec.get('exports', {}).get('total', []))} months")
+        print(f"  {p['name']} ({p['flow']}): {len(rec.get('total', []))} months, {len(rec.get('districts', []))} districts")
     write_json("census_trade", {
         "source": "U.S. Census Bureau international trade API (general imports, total exports), HS10 detail",
         "as_of": latest, "products": products,
