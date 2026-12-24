@@ -53,6 +53,7 @@ jobs:
         if: steps.gate.outputs.mode != 'skip'
         env:
           EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+          CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}
         run: python price-dashboard/pipeline/run_all.py ${{ steps.gate.outputs.fetchers }}
 
       # Intraday runs only publish; they don't commit, so the repo doesn't get
