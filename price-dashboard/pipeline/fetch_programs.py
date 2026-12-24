@@ -64,12 +64,13 @@ def transfer_report(content: bytes) -> pd.DataFrame:
     return df[(df["volume"] > 0) & (df["price"] > 0)]
 
 
-def transfer_details(content: bytes) -> pd.DataFrame:
-    """Weekly volume-weighted price from the 'Credit Transfer Details' sheet
-    (one row per transfer: Accepted Date | Proposed Date | Average Credit Price |
-    Credits Transferred). Dated by the proposed (trade) date, since recent
-    transfers have no accepted date yet; weeks end on Friday. Transfers below
-    $1 (zero-price and internal transfers) are left out."""
+def trades_from() -> pd.Timestamp:
+    """Individual trades are kept from January 1 of last year (dashboard dot charts)."""
+    return pd.Timestamp(pd.Timestamp.today().year - 1, 1, 1)
+
+
+def transfer_rows(content: bytes) -> pd.DataFrame:
+    """One row per transfer from the 'Credit Transfer Details' sheet, $1+ only."""
     raw = pd.read_excel(io.BytesIO(content), sheet_name="Credit Transfer Details", header=None)
     hdr = next(i for i in range(10) if any("credit price" in str(v).lower() for v in raw.iloc[i]))
     df = raw.iloc[hdr + 1:].copy()
@@ -78,7 +79,16 @@ def transfer_details(content: bytes) -> pd.DataFrame:
     price = pd.to_numeric(df["average credit price"], errors="coerce")
     vol = pd.to_numeric(df["credits transferred"], errors="coerce")
     t = pd.DataFrame({"date": date, "price": price, "volume": vol}).dropna()
-    t = t[(t["price"] >= 1) & (t["volume"] > 0)]
+    return t[(t["price"] >= 1) & (t["volume"] > 0)]
+
+
+def transfer_details(content: bytes) -> pd.DataFrame:
+    """Weekly volume-weighted price from the 'Credit Transfer Details' sheet
+    (one row per transfer: Accepted Date | Proposed Date | Average Credit Price |
+    Credits Transferred). Dated by the proposed (trade) date, since recent
+    transfers have no accepted date yet; weeks end on Friday. Transfers below
+    $1 (zero-price and internal transfers) are left out."""
+    t = transfer_rows(content)
     t["value"] = t["price"] * t["volume"]
     w = t.set_index("date")[["value", "volume"]].resample("W-FRI").sum()
     w = w[w["volume"] > 0]
@@ -91,6 +101,9 @@ def add_weekly(out, content):
         w = transfer_details(content)
         out["weekly_price"] = series_from_df(w, "date", "price")
         out["weekly_volume"] = series_from_df(w, "date", "volume")
+        t = transfer_rows(content)
+        t = t[t["date"] >= trades_from()].sort_values("date")
+        out["trades"] = [[d.strftime("%Y-%m-%d"), round(float(p), 2), int(v)] for d, p, v in zip(t["date"], t["price"], t["volume"])]
     except Exception as e:  # keep the monthly series if the details sheet changes
         print(f"  ! {out['name']} weekly transfer details: {e}")
 
@@ -255,7 +268,8 @@ def cfr_table(raw, period_col):
                 continue
             date = pd.Period(f"{year}Q{q.group(1)}", "Q").end_time.normalize()
         rows.append({"date": date, "price": pd.to_numeric(r[4], errors="coerce"), "volume": pd.to_numeric(r[3], errors="coerce"),
-                     "unpriced": pd.to_numeric(r[8], errors="coerce")})
+                     "unpriced": pd.to_numeric(r[8], errors="coerce"),
+                     "low": pd.to_numeric(r[5], errors="coerce"), "high": pd.to_numeric(r[6], errors="coerce")})
     return pd.DataFrame(rows)
 
 
@@ -274,6 +288,8 @@ def canada_cfr(cfg):
     out["volume"] = series_from_df(m, "date", "volume")
     out["unpriced_volume"] = series_from_df(m.dropna(subset=["unpriced"]), "date", "unpriced")
     out["quarterly_price"] = series_from_df(q, "date", "price")
+    r = m.dropna(subset=["low", "high"])
+    out["price_range"] = [[d.strftime("%Y-%m-%d"), float(lo), float(hi)] for d, lo, hi in zip(r["date"], r["low"], r["high"])]
     out["source"] = cfg["catalogue"]
     # Credits created from low-CI fuels (compliance category 2, liquids), from the quarterly PDF reports.
     created = []

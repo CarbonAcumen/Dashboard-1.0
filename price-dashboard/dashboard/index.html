@@ -96,6 +96,13 @@
       </div>
       <p class="muted small" id="bankNote"></p>
       <p class="links"><span class="muted">ICE futures:</span> <a href="https://www.ice.com/products/68358300/California-Low-Carbon-Fuel-Standard-Credit-OPIS-Future/data" target="_blank" rel="noopener">California LCFS Credit (OPIS) futures ↗</a></p>
+      <h2>Credit trades vs the average <span class="muted">each dot is one reported transfer, sized by credits; the line is the volume-weighted average</span></h2>
+      <div class="row-controls">
+        <span class="seg" role="group" aria-label="Average line"><button data-trper="w" class="on">Weekly average</button><button data-trper="m">Monthly average</button></span>
+        <span class="seg" role="group" aria-label="Dot size"><button data-trsize="v" class="on">Dots sized by volume</button><button data-trsize="e">Equal dots</button></span>
+      </div>
+      <div class="trgrid" id="tradeGrid"></div>
+      <p class="muted small">California, Oregon and Washington publish every transfer. California is split by transfer type: Type 1 settle within 10 days of agreement (spot); Type 2 are priced at an earlier agreement; the red line in each averages only that type, and the dashed gray line averages all California trades. Type 3 trades are left out. British Columbia publishes monthly averages only, and Canada's CFR monthly averages with the low and high. Transfers under $1 are left out; the price axis is cut at the 1st and 99th percentile, and trades beyond it sit on the edge as open dots. Trades are kept from January of last year.</p>
       <div class="two">
         <div>
           <h2>California LCFS credit price <span class="muted">CARB weekly average since 2019, $/t</span></h2>
@@ -131,6 +138,10 @@
       <div class="grid" id="eiaGrid"></div>
       <h2>California refineries <span class="muted">CEC Weekly Fuels Watch, thousand barrels (production per week; stocks at week end)</span></h2>
       <div class="grid" id="cecGrid"></div>
+      <h2>US imports &amp; exports <span class="muted">Census Bureau monthly trade data, biofuels and feedstocks, by country</span></h2>
+      <div class="row-controls" id="censusPicker" role="group" aria-label="Product"></div>
+      <div id="censusBody"></div>
+      <p class="muted small" id="censusNote"></p>
     </section>
 
     <section id="tab-news" class="tab">

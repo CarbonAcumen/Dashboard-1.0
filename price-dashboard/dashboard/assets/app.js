@@ -848,6 +848,103 @@
     return true;
   }
 
+  /* ---------- credit trades vs average (dot charts) ---------- */
+  let trPer = "w", trSized = true;
+  function trBucket(t) {
+    const d = new Date(t);
+    if (trPer === "m") return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 15);
+    return t + ((5 - d.getUTCDay() + 7) % 7) * 864e5;            // week ending Friday
+  }
+  function trVwap(tr) {
+    const m = new Map();
+    tr.forEach(([d, p, v]) => { const k = trBucket(Date.parse(d + "T00:00:00Z")); const a = m.get(k) || [0, 0]; a[0] += p * v; a[1] += v; m.set(k, a); });
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, [pv, v]]) => [k, pv / v, v]);
+  }
+  const trQ = (arr, f) => { const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.max(0, Math.floor(f * (s.length - 1))))]; };
+  function renderTrades() {
+    const grid = $("#tradeGrid"); if (!grid) return;
+    const c = cutoff();
+    const P = [];
+    const ca = (D.lcfs?.trades || []).filter(([d]) => d >= c);
+    if (ca.length) {
+      P.push({ name: "California LCFS: Type 1 (spot)", unit: "$/t", src: "CARB LCFS Credit Transactions Log, Type 1 transfers (settle within 10 days)", trades: ca.filter((r) => r[3] === 1), ref: ca, dot: "--series-3", label: "Type 1 trade", avgOf: " of Type 1" });
+      P.push({ name: "California LCFS: Type 2", unit: "$/t", src: "CARB LCFS Credit Transactions Log, Type 2 transfers (priced at an earlier agreement)", trades: ca.filter((r) => r[3] === 2), ref: ca, dot: "--series-1", label: "Type 2 trade", avgOf: " of Type 2" });
+    }
+    (D.programs?.programs || []).forEach((p) => {
+      const units = p.units?.startsWith("C$") ? "C$/t" : "$/t";
+      if (p.trades?.length) P.push({ name: p.name, unit: units, src: `${p.name.startsWith("Oregon") ? "Oregon DEQ" : "WA Ecology"} Credit Transfer Details`, trades: p.trades.filter(([d]) => d >= c), dot: "--series-3", label: "Trade" });
+      else if (p.price_range?.length) P.push({ name: p.name, unit: units, src: "ECCC monthly transfers: average, low and high (no individual trades published)", avg: inRange(p.price), band: inRange(p.price_range) });
+      else if (p.price?.length) P.push({ name: p.name, unit: units, src: "Monthly averages only (no individual trades published)", avg: inRange(p.price) });
+    });
+    grid.innerHTML = P.map((p, i) => `<div class="card trcard" id="tr-${i}"><div class="trhead"><b>${p.name}</b> <span class="muted small">${p.src}, ${p.unit}</span></div><svg role="img" aria-label="${p.name} trades and average price"></svg><div class="legend"></div><div class="trtip"></div></div>`).join("");
+    const draw = () => P.forEach((p, i) => trDraw(p, $(`#tr-${i}`)));
+    draw();
+    if (!renderTrades.ro) { renderTrades.ro = new ResizeObserver(() => { if (activeTab === "programs") renderTrades.redraw?.(); }); renderTrades.ro.observe(grid); }
+    renderTrades.redraw = draw;
+  }
+  function trDraw(p, card) {
+    const svg = $("svg", card), tip = $(".trtip", card);
+    const W = svg.clientWidth || 560, H = 300, L = 8, R = 52, Tp = 10, B = 26;
+    const cRed = series(2), cNavy = series(1), cGray = neutral(), cGrid = css("--grid"), cMut = css("--text-secondary");
+    const T = (s) => Date.parse(s + "T00:00:00Z");
+    const mid = (d) => T(d) - 15 * 864e5;                       // monthly points sit mid-month
+    let pts = [], line = [], band = [];
+    const refL = p.ref ? trVwap(p.ref) : [];
+    if (p.trades) { pts = p.trades.map(([d, pr, v]) => ({ t: T(d), p: pr, v })); line = trVwap(p.trades); }
+    if (p.avg) line = p.avg.map(([d, v]) => [mid(d), v]);
+    if (p.band) band = p.band.map(([d, lo, hi]) => [mid(d), lo, hi]);
+    const allT = [...pts.map((x) => x.t), ...line.map((x) => x[0])];
+    if (!allT.length) { svg.outerHTML = `<p class="muted small">No trades in this range.</p>`; return; }
+    const t0 = Math.min(...allT) - 3 * 864e5, t1 = Math.max(...allT) + 3 * 864e5;
+    let ys = [...line.map((x) => x[1]), ...band.flatMap((b) => [b[1], b[2]])];
+    if (pts.length) ys = ys.concat([trQ(pts.map((x) => x.p), 0.01), trQ(pts.map((x) => x.p), 0.99)]);
+    let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.08 || 5; y0 = Math.max(0, y0 - pad); y1 += pad;
+    const X = (t) => L + (t - t0) / (t1 - t0) * (W - L - R), Y = (v) => Tp + (1 - (v - y0) / (y1 - y0)) * (H - Tp - B);
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find((s) => (y1 - y0) / s <= 6) || 1000;
+    let g = "";
+    for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${cGrid}"/><text x="${W - R + 6}" y="${Y(v) + 4}" font-size="11" fill="${cMut}">${fmt(v, 0)}</text>`;
+    const months = Math.round((t1 - t0) / 2.6e9), every = months > 18 ? 3 : months > 9 ? 2 : 1;
+    for (let d = new Date(t0); d.getTime() <= t1; d.setUTCMonth(d.getUTCMonth() + 1)) {
+      const m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); if (m < t0 || d.getUTCMonth() % every) continue;
+      const lab = d.getUTCMonth() === 0 ? String(d.getUTCFullYear()) : new Date(m).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+      g += `<text x="${X(m)}" y="${H - 6}" font-size="11" fill="${cMut}" text-anchor="middle">${lab}</text>`;
+    }
+    const vmax = Math.max(1, ...pts.map((x) => x.v)), dc = css(p.dot || "--series-3");
+    const dots = pts.map((x) => { const out = x.p < y0 || x.p > y1, cy = Y(Math.min(y1, Math.max(y0, x.p)));
+      const r = trSized ? 2 + 9 * Math.sqrt(x.v / vmax) : 3;
+      return `<circle cx="${X(x.t).toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${out ? "none" : dc}" fill-opacity="0.35" stroke="${dc}" stroke-opacity="0.7" stroke-width="${out ? 1.5 : 0.8}"/>`; }).join("");
+    const bands = band.map(([t, lo, hi]) => `<line x1="${X(t)}" x2="${X(t)}" y1="${Y(Math.min(hi, y1))}" y2="${Y(Math.max(lo, y0))}" stroke="${cGray}" stroke-width="10" stroke-linecap="round" opacity="0.45"/>`).join("");
+    const pathOf = (arr) => arr.map(([t, v], i) => `${i ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+    const lc = p.trades ? cRed : cNavy;
+    const marks = line.map(([t, v]) => `<circle cx="${X(t)}" cy="${Y(v)}" r="3.5" fill="${lc}" stroke="${css("--surface-1")}" stroke-width="1.5"/>`).join("");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = g + bands + dots + (refL.length ? `<path d="${pathOf(refL)}" fill="none" stroke="${cGray}" stroke-width="1.5" stroke-dasharray="5 4"/>` : "")
+      + `<path d="${pathOf(line)}" fill="none" stroke="${lc}" stroke-width="2.5" stroke-linejoin="round"/>` + marks
+      + `<rect class="hit" x="${L}" y="${Tp}" width="${W - L - R}" height="${H - Tp - B}" fill="transparent"/>`;
+    const lastL = line[line.length - 1], leg = [];
+    const sw = (c, ln) => `<span class="sw" style="background:${c}${ln ? ";height:3px;border-radius:2px" : ";border-radius:50%"}"></span>`;
+    if (p.trades) leg.push(`<span class="item">${sw(dc)}${p.label} (${fmt(pts.length, 0)} in range)</span>`);
+    if (band.length) leg.push(`<span class="item">${sw(cGray, true)}Monthly low–high</span>`);
+    leg.push(`<span class="item">${sw(lc, true)}${p.trades ? (trPer === "w" ? "Weekly" : "Monthly") + " volume-weighted average" + (p.avgOf || "") : "Monthly average"} <span class="v">${lastL ? fmt(lastL[1], 2) : "–"}</span></span>`);
+    if (refL.length) leg.push(`<span class="item">${sw(cGray, true)}All California trades, same average <span class="v">${fmt(refL[refL.length - 1][1], 2)}</span></span>`);
+    $(".legend", card).innerHTML = leg.join("");
+    const day = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const hit = $(".hit", svg);
+    hit.onpointermove = (e) => {
+      const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width, my = (e.clientY - r.top) * H / r.height;
+      let best = null, bd = 1e9;
+      pts.forEach((x) => { const dx = X(x.t) - mx, dy = Y(Math.min(y1, Math.max(y0, x.p))) - my, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = { k: "t", x }; } });
+      line.forEach(([t, v, vol]) => { const dx = X(t) - mx, dy = Y(v) - my, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = { k: "l", t, v, vol }; } });
+      if (!best || bd > 900) { tip.style.display = "none"; return; }
+      tip.textContent = best.k === "t" ? `${day(best.x.t)} · ${fmt(best.x.p, 2)} ${p.unit} · ${fmt(best.x.v, 0)} credits`
+        : `${p.trades && trPer === "w" ? "Week ending " + day(best.t) : new Date(best.t).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })} · avg ${fmt(best.v, 2)} ${p.unit}${best.vol ? " · " + fmt(best.vol, 0) + " credits" : ""}`;
+      tip.style.display = "block";
+      const cr = card.getBoundingClientRect(); let lx = e.clientX - cr.left + 12; if (lx > cr.width - 260) lx -= 280;
+      tip.style.left = lx + "px"; tip.style.top = (e.clientY - cr.top - 34) + "px";
+    };
+    hit.onpointerleave = () => { tip.style.display = "none"; };
+  }
+
   function renderPrograms() {
     const progs = programs();
     const pc = makeChart($("#progPrice")); const leg = [];
@@ -874,6 +971,7 @@
       fit(c); liveLegend(c, $("#lcfsLegend"), lg, 2);
     }
     iceCards($("#iceLcfsBlock"), (n) => /LCFS/.test(n), "ICE CA LCFS futures");
+    renderTrades();
 
     const picker = $("#progPicker"); picker.innerHTML = "";
     progs.forEach((p) => {
@@ -1001,6 +1099,47 @@
     if (!D.cec || !D.cec.items.length) return noData(g, "CEC", "Run <code>python pipeline/run_all.py fetch_cec</code>.");
     D.cec.items.forEach((i) => miniChart(g, i.name, i.series, "kbbl", 0));
   }
+  /* ---------- US trade (Census) ---------- */
+  let censusSel = "uco";
+  function renderCensus() {
+    const box = $("#censusBody"), pk = $("#censusPicker"); if (!box) return;
+    const C = D.census_trade;
+    if (!C || !C.products?.length) { pk.innerHTML = ""; return noData(box, "Census trade", "Add a free Census API key as the GitHub secret <code>CENSUS_API_KEY</code>, then click Run workflow."); }
+    pk.innerHTML = "";
+    C.products.forEach((p) => {
+      const b = el("button", { type: "button", className: p.key === censusSel ? "on" : "", textContent: p.name.replace(/ \(HS.*\)$/, "") });
+      b.addEventListener("click", () => { censusSel = p.key; renderCensus(); }); pk.appendChild(b);
+    });
+    const p = C.products.find((x) => x.key === censusSel) || C.products[0];
+    const unit = p.imports?.unit || p.exports?.unit || "";
+    const perUnit = unit === "million gal" ? "$/gal" : "$/t";
+    const price = (arr) => (arr || []).filter(([, q]) => q > 0).map(([d, q, v]) => [d, +(unit === "million gal" ? v / (q * 1e6) : v / (q * 1000)).toFixed(unit === "million gal" ? 3 : 0)]);
+    const cut = (arr) => inRangeQ(arr);
+    box.innerHTML = "";
+    const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
+    const mk = (t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; };
+    const ccol = (n, i) => n === "Other" ? neutral() : series([1, 2, 3, 4, 6, 8, 7, 5][i] || 9);
+    [["imports", "Imports"], ["exports", "Exports"]].forEach(([k, lab]) => {
+      const f = p[k]; const b = mk(`${lab} by country (${unit} per month)`);
+      if (!f) { $(".chart", b).innerHTML = `<p class="muted small">No ${k} reported.</p>`; return; }
+      const groups = f.countries.map((c) => ({ name: c.name, data: cut(c.data.map(([d, q]) => [d, q])) }));
+      stackedBars(b, groups, groups.map((g, i) => ccol(g.name, i)), (v) => v, unit === "million gal" ? 1 : 0);
+    });
+    const im = new Map((p.imports?.total || []).map(([d, q]) => [d, q])), ex = new Map((p.exports?.total || []).map(([d, q]) => [d, q]));
+    const dates = [...new Set([...im.keys(), ...ex.keys()])].sort();
+    const net = cut(dates.map((d) => [d, +((im.get(d) || 0) - (ex.get(d) || 0)).toFixed(3)]));
+    const nb = mk(`Net imports (${unit} per month; below zero = net exporter)`);
+    const nc = makeChart($(".chart", nb));
+    const nd = net.map(([t, v]) => ({ time: t, value: v, color: v < 0 ? series(2) : series(1) }));
+    liveLegend(nc, $(".legend", nb), [{ name: "Net imports", color: series(1), s: addBars(nc, nd, series(1), { priceFormat: numFmt(unit === "million gal" ? 1 : 0) }), data: nd }], unit === "million gal" ? 1 : 0);
+    fit(nc);
+    linesChart(mk(`Implied price, value ÷ quantity (${perUnit})`), [
+      { name: "Imports", data: cut(price(p.imports?.total)), color: series(1) },
+      { name: "Exports", data: cut(price(p.exports?.total)), color: series(2) },
+    ], perUnit === "$/gal" ? 2 : 0);
+    $("#censusNote").innerHTML = `${p.note ? p.note + " " : ""}HS codes: ${p.hs.map((h) => h.replace(/^(\d{4})(\d+)/, "$1.$2")).join(", ")} (all 10-digit lines in ${p.imports?.hs_unit || p.exports?.hs_unit} ${unit === "million gal" ? "converted to gallons" : "converted to metric tons"}). Imports are general imports and exports are total exports, valued in US$ (imports at customs value, exports free alongside ship). Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
+  }
+
   let newsSel = "All";
   const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   function renderNews() {
@@ -1057,7 +1196,7 @@
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: () => { renderOverview(); renderFutures(); }, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); }, news: renderNews, rd: renderRd };
+  const renderers = { overview: () => { renderOverview(); renderFutures(); }, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); renderCensus(); }, news: renderNews, rd: renderRd };
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
@@ -1084,6 +1223,12 @@
     }));
     $("#cotMarket").addEventListener("change", () => renderTab("cot"));
     $("#newsSearch").addEventListener("input", () => renderTab("news"));
+    $$("[data-trper]").forEach((b) => b.addEventListener("click", () => {
+      trPer = b.dataset.trper; $$("[data-trper]").forEach((x) => x.classList.toggle("on", x === b)); renderTrades();
+    }));
+    $$("[data-trsize]").forEach((b) => b.addEventListener("click", () => {
+      trSized = b.dataset.trsize === "v"; $$("[data-trsize]").forEach((x) => x.classList.toggle("on", x === b)); renderTrades();
+    }));
     $$("[data-rdview]").forEach((b) => b.addEventListener("click", () => {
       rdView = b.dataset.rdview; $$("[data-rdview]").forEach((x) => x.classList.toggle("on", x === b)); renderTab("rd");
     }));
@@ -1097,7 +1242,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins", "census_trade"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");

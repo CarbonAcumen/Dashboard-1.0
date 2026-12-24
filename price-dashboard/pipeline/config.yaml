@@ -168,3 +168,16 @@ rd_margins:
   valero_base: https://s23.q4cdn.com/587626645/files/doc_downloads
   p66_base: https://s22.q4cdn.com/128149789/files/content_files
   hfs_base: https://s29.q4cdn.com/382181944/files/content_files
+
+# US imports/exports of biofuels and feedstocks (Census trade API; needs CENSUS_API_KEY)
+census:
+  start: "2019-01"
+  top_countries: 6
+  products:
+    - {key: uco, name: "Used cooking oil & other fats (HS 1518)", hs: ["1518"], note: "HS 1518 is a catch-all that includes used cooking oil; it is the closest Census proxy for UCO."}
+    - {key: tallow, name: "Tallow & bovine fats (HS 1502)", hs: ["1502"]}
+    - {key: soy, name: "Soybean oil (HS 1507)", hs: ["1507"]}
+    - {key: canola, name: "Canola / rapeseed oil (HS 1514)", hs: ["1514"]}
+    - {key: corn, name: "Corn oil (HS 1515.2x)", hs: ["15152"]}
+    - {key: ethanol, name: "Ethanol, undenatured & denatured (HS 2207)", hs: ["2207"], note: "Beverage ethanol reported in proof liters is left out."}
+    - {key: biodiesel, name: "Biodiesel & blends (HS 3826)", hs: ["3826"]}

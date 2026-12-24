@@ -50,6 +50,27 @@ def parse_workbook(content: bytes) -> pd.DataFrame:
     return out.dropna(subset=["date", "price"])
 
 
+def trade_log(content: bytes) -> list:
+    """Individual transfers from the 'LCFS Credit Transactions Log' sheet:
+    [date completed, $/t, credits, transfer type 1/2/3 (0 if not given)],
+    from January 1 of last year, $1+ only."""
+    sheets = pd.read_excel(io.BytesIO(content), sheet_name=None, header=None)
+    name = next(n for n in sheets if "transactions log" in n.lower())
+    raw = sheets[name]
+    hdr = next(i for i in range(10) if any("price" in str(v).lower() for v in raw.iloc[i]))
+    cols = [str(c).strip().lower() for c in raw.iloc[hdr]]
+    df = raw.iloc[hdr + 1:].copy()
+    df.columns = cols
+    find = lambda *keys: next(c for c in cols if all(k in c for k in keys))
+    date = pd.to_datetime(df[find("date", "completed")], errors="coerce")
+    price = pd.to_numeric(df[find("price")], errors="coerce")
+    vol = pd.to_numeric(df[find("volume")], errors="coerce")
+    typ = df[find("type")].astype(str).str.extract(r"(\d)")[0].fillna("0").astype(int)
+    t = pd.DataFrame({"date": date, "price": price, "volume": vol, "type": typ}).dropna(subset=["date", "price", "volume"])
+    t = t[(t["price"] >= 1) & (t["volume"] > 0) & (t["date"] >= pd.Timestamp(pd.Timestamp.today().year - 1, 1, 1))].sort_values("date")
+    return [[d.strftime("%Y-%m-%d"), round(float(p), 2), int(v), int(k)] for d, p, v, k in zip(t["date"], t["price"], t["volume"], t["type"])]
+
+
 def main():
     cfg = load_config()["lcfs"]
     workbooks = find_workbooks(cfg["carb_reports_page"])
@@ -63,6 +84,10 @@ def main():
     for k in ("type1", "volume"):
         if k in df:
             payload[k] = series_from_df(df.dropna(subset=[k]), "date", k)
+    try:
+        payload["trades"] = trade_log(content)
+    except Exception as e:  # keep the weekly averages if the log sheet changes
+        print(f"  ! CARB transactions log: {e}")
     write_json("lcfs", payload)
     quarterly(cfg)
 
