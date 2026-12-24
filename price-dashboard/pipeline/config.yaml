@@ -183,6 +183,7 @@ census:
     - {key: corn, flow: imports, name: "Corn oil, other than crude (HS 1515.29)", hs: ["151529"]}
     - {key: rd, flow: exports, name: "Renewable diesel (Schedule B 2710.19.4550)", hs: ["2710194550"], note: "Schedule B 2710.19.4550: other renewable fuel, not less than 51% biofuel (renewable diesel)."}
     - {key: biodiesel, flow: exports, name: "Biodiesel & blends (HS 3826)", hs: ["3826"]}
+    - {key: ethanol, flow: exports, name: "Fuel ethanol, denatured (Schedule B 2207.20.0010)", hs: ["2207200010"]}
 
 # Canada vs US diesel: NRCan city prices (rack = retail - taxes - marketing margin) vs NYMEX ULSD 2nd month
 canada_racks:

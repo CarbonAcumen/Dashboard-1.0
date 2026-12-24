@@ -1009,7 +1009,7 @@
     const picker = $("#progPicker"); picker.innerHTML = "";
     progs.forEach((p) => {
       const b = el("button", { type: "button", className: p.name === progSel ? "on" : "", textContent: p.name });
-      b.addEventListener("click", () => { progSel = p.name; renderTab("programs"); }); picker.appendChild(b);
+      b.addEventListener("click", () => { progSel = p.name; rerenderKeep("programs", picker); }); picker.appendChild(b);
     });
     const p = progs.find((x) => x.name === progSel) || progs[0];
     const body = $("#progBody"); body.innerHTML = "";
@@ -1145,18 +1145,21 @@
     stackedBars(mk(`${opts.label} by country (${unit} per month)`), g1, g1.map((g, i) => ccol(g.name, i)), (v) => v, dp);
     if (p.districts?.length) { const g2 = groups(p.districts); stackedBars(mk(`${opts.label} by ${opts.place || "customs district"} (${unit} per month)`), g2, g2.map((g, i) => ccol(g.name, i)), (v) => v, dp); }
     const px = (arr, k = 2, minQ = 0.001) => inRangeQ((arr || []).filter((r) => r[1] > minQ && r[k] != null).map((r) => [r[0], +opts.price(r[1], r[k]).toFixed(opts.pdp)]));
+    if (opts.noPrice) return;
     if (!opts.split) {
       const price = px(p.total);
       linesChart(mk(`Implied ${opts.label.toLowerCase()} price, value ÷ quantity (${opts.punit})`), [{ name: opts.punit, data: price, color: series(2) }], opts.pdp);
       return;
     }
     // Price by origin and by district, goods value and CIF: one line per top country/district plus the all-imports average.
-    const hasCif = (p.total || []).some((r) => r[3] != null);
-    const lines = (arr, k) => [{ name: "All imports", data: px(p.total, k), color: neutral(), extra: { lineStyle: 2 } },
-      ...(arr || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, k, 0.05), color: ccol(c.name, i) }))];   // skip months under 50 t, where one cargo swings the price
-    const sets = [["origin country", p.countries], ["customs district", p.districts]];
-    [[2, "goods value"], ...(hasCif ? [[3, "CIF"]] : [])].forEach(([k, what]) => {
-      sets.forEach(([by, arr]) => { if (arr?.length) linesChart(mk(`Import price by ${by}, ${what} (${opts.punit})`), lines(arr, k), opts.pdp); });
+    const hasCha = (p.total || []).some((r) => r[3] != null);
+    const quiet = { lastValueVisible: false };   // no last-price labels: too many lines to read
+    const all = opts.label === "Imports" ? "All imports" : "All exports";
+    const lines = (arr, k) => [{ name: all, data: px(p.total, k), color: neutral(), extra: { lineStyle: 2, ...quiet } },
+      ...(arr || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, k, opts.minQ ?? 0.05), color: ccol(c.name, i), extra: quiet }))];   // skip thin months, where one cargo swings the price
+    const sets = [[opts.label === "Imports" ? "origin country" : "destination country", p.countries], ["customs district", p.districts]];
+    [[2, opts.label === "Imports" ? "goods value" : "value"], ...(hasCha ? [[3, "freight + insurance"]] : [])].forEach(([k, what]) => {
+      sets.forEach(([by, arr]) => { if (arr?.length) linesChart(mk(`${opts.label.slice(0, -1)} price by ${by}, ${what} (${opts.punit})`), lines(arr, k), opts.pdp); });
     });
   }
   function renderCensus() {
@@ -1167,7 +1170,7 @@
     pk.innerHTML = "";
     imps.forEach((p) => {
       const b = el("button", { type: "button", className: p.key === censusSel ? "on" : "", textContent: p.name.replace(/ \((HS|Schedule).*\)$/, "") });
-      b.addEventListener("click", () => { censusSel = p.key; renderTab("fundamentals"); }); pk.appendChild(b);
+      b.addEventListener("click", () => { censusSel = p.key; rerenderKeep("fundamentals", pk); }); pk.appendChild(b);
     });
     const p = imps.find((x) => x.key === censusSel) || imps[0];
     box.innerHTML = "";
@@ -1180,10 +1183,10 @@
       ex.appendChild(el("h3", { className: "sub3" }, x.name));
       const grid = el("div", { className: "rcharts two-col" }); ex.appendChild(grid);
       const toGal = x.unit === "thousand t" ? (q) => q * 1e6 / KG_PER_GAL_BIO / 1e6 : (q) => q;   // thousand t -> million gal
-      tradeBlock(grid, x, { label: "Exports", qf: toGal, unit: "million gal", dp: 1, price: (q, v) => v / (toGal(q) * 1e6), punit: "$/gal", pdp: 2 });
+      tradeBlock(grid, x, { label: "Exports", split: true, minQ: x.unit === "thousand t" ? 0.17 : 0.05, qf: toGal, unit: "million gal", dp: 1, price: (q, v) => v / (toGal(q) * 1e6), punit: "$/gal", pdp: 2 });
     });
     const hs = (h) => h.length === 10 ? `${h.slice(0, 4)}.${h.slice(4, 6)}.${h.slice(6)}` : h.length > 4 ? `${h.slice(0, 4)}.${h.slice(4)}` : h;
-    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value, which leaves out freight, insurance and duty; CIF adds international freight and insurance but still leaves out duty. Price lines skip months under 50 t for a country or district; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
+    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Price lines skip months under 50 t (imports) or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
   }
 
   let caSel = null;
@@ -1195,13 +1198,22 @@
     pk.innerHTML = "";
     imps.forEach((p) => {
       const b = el("button", { type: "button", className: p.key === caSel ? "on" : "", textContent: p.name.replace(/ \(\d{4}\..*\)$/, "") });
-      b.addEventListener("click", () => { caSel = p.key; renderTab("fundamentals"); }); pk.appendChild(b);
+      b.addEventListener("click", () => { caSel = p.key; rerenderKeep("fundamentals", pk); }); pk.appendChild(b);
     });
     const p = imps.find((x) => x.key === caSel) || imps[0];
     box.innerHTML = "";
     const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
-    tradeBlock(grid, p, { label: "Imports", place: "province of clearance", price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "US¢/lb", pdp: 1 });
-    $("#caNote").innerHTML = `Codes: ${C.products.map((x) => x.name).join("; ")}. Imports by country of origin and province of clearance, from Statistics Canada's monthly HS10 trade files. Values are converted from Canadian dollars at the monthly average USD/CAD rate. "Canada (re-imports)" is Canadian goods returning. Data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm" target="_blank" rel="noopener">Statistics Canada source</a>`;
+    const cents = (q, v) => v / (q * 1e6 * 2.20462) * 100;   // thousand t and US$ -> US cents per lb
+    tradeBlock(grid, p, { label: "Imports", place: "province of clearance", price: cents, punit: "US¢/lb", pdp: 1, noPrice: true });
+    const quiet = { lastValueVisible: false };
+    const px = (arr, minQ) => inRangeQ((arr || []).filter((r) => r[1] > minQ).map((r) => [r[0], +cents(r[1], r[2]).toFixed(1)]));
+    const mk = (t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; };
+    linesChart(mk("Import price by feedstock, all origins (US¢/lb)"),
+      imps.map((x, i) => ({ name: x.name.replace(/ \(\d{4}\..*\)$/, ""), data: px(x.total, 0.05), color: series([1, 2, 3, 4, 6][i] || 7), extra: quiet })), 1);
+    linesChart(mk(`${p.name.replace(/ \(\d{4}\..*\)$/, "")}: import price by origin country (US¢/lb)`),
+      [{ name: "All origins", data: px(p.total, 0.001), color: neutral(), extra: { lineStyle: 2, ...quiet } },
+       ...(p.countries || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, 0.05), color: series([1, 2, 3, 4, 6, 8, 7, 5][i] || 9), extra: quiet }))], 1);
+    $("#caNote").innerHTML = `Codes: ${C.products.map((x) => x.name).join("; ")}. Imports by country of origin and province of clearance, from Statistics Canada's monthly HS10 trade files. Values are converted from Canadian dollars to US dollars at the monthly average USD/CAD rate, so prices are in US cents per lb; months under 50 t are left off the price lines. "Canada (re-imports)" is Canadian goods returning. Data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm" target="_blank" rel="noopener">Statistics Canada source</a>`;
   }
 
   let newsSel = "All";
@@ -1230,7 +1242,7 @@
     const from = "2022-01-01", cities = ["Vancouver", "Toronto", "Montreal"], col = [series(3), series(6), series(8)];
     const ho = R.ho.filter(([d]) => d >= from), hm = new Map(ho);
     const items = cities.filter((c) => R.cities[c]).map((c, i) => ({ name: `${c} rack`, data: R.cities[c].rack_usd_gal.filter(([d]) => d >= from), color: col[i] }));
-    linesChart(a.closest(".rchart") || a.parentElement, [...items, { name: "NYMEX ULSD", data: ho, color: series(2) }], 2);
+    linesChart(a.closest(".rchart") || a.parentElement, [...items, { name: "NYMEX ULSD", data: ho, color: css("--ink") || "#000000" }], 2);
     linesChart(b.closest(".rchart") || b.parentElement, items.map((it) => ({ name: it.name.replace(" rack", "") + " − NYMEX", color: it.color,
       data: it.data.filter(([d]) => hm.has(d)).map(([d, v]) => [d, +(v - hm.get(d)).toFixed(4)]) })), 2);
     $("#rackNote").textContent = `Rack (wholesale) diesel = NRCan retail price − taxes − marketing margin, weekly averages (weeks ending Tuesday), converted from cents per litre to US$/gal at the weekly USD/CAD rate. NYMEX ULSD is the 2nd-month contract from ${R.ho_second_from || "–"}; earlier weeks use the front month, because expired contracts aren't available from Yahoo. Canadian racks include the cost of the Clean Fuel Regulations and provincial programs (BC LCFS, Quebec cap-and-trade), so part of the gap is compliance cost. The latest week may be partial.`;
@@ -1299,6 +1311,14 @@
 
   /* ---------- tabs & state ---------- */
   const renderers = { overview: renderOverview, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); renderCensus(); renderStatcan(); }, news: renderNews, rd: renderRd };
+  // Re-render the tab without moving the page: keep the clicked control at the same spot on screen.
+  function rerenderKeep(tab, anchor) {
+    const y0 = anchor.getBoundingClientRect().top, sx = window.scrollX, sy = window.scrollY;
+    const tabEl = $(`#tab-${tab}`); tabEl.style.minHeight = tabEl.offsetHeight + "px";
+    renderTab(tab);
+    window.scrollTo(sx, sy + anchor.getBoundingClientRect().top - y0);
+    requestAnimationFrame(() => { tabEl.style.minHeight = ""; window.scrollTo(sx, window.scrollY + anchor.getBoundingClientRect().top - y0); });
+  }
   function renderTab(tab) {
     charts.forEach((c) => c.remove()); charts = [];
     renderers[tab]();
