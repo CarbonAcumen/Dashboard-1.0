@@ -1144,7 +1144,7 @@
     const g1 = groups(p.countries || []);
     stackedBars(mk(`${opts.label} by country (${unit} per month)`), g1, g1.map((g, i) => ccol(g.name, i)), (v) => v, dp);
     if (p.districts?.length) { const g2 = groups(p.districts); stackedBars(mk(`${opts.label} by ${opts.place || "customs district"} (${unit} per month)`), g2, g2.map((g, i) => ccol(g.name, i)), (v) => v, dp); }
-    const px = (arr, k = 2, minQ = 0.001) => inRangeQ((arr || []).filter((r) => r[1] > minQ && r[k] != null).map((r) => [r[0], +opts.price(r[1], r[k]).toFixed(opts.pdp)]));
+    const px = (arr, k = 2, minQ = 0.001) => inRangeQ((arr || []).map((r) => [r[0], r[1], typeof k === "function" ? k(r) : r[k]]).filter((r) => r[1] > minQ && r[2] != null).map(([t, q, v]) => [t, +opts.price(q, v).toFixed(opts.pdp)]));   // k: column number, or a function of the row
     if (opts.noPrice) return;
     if (!opts.split) {
       const price = px(p.total);
@@ -1158,6 +1158,9 @@
     const lines = (arr, k) => [{ name: all, data: px(p.total, k), color: neutral(), extra: { lineStyle: 2, ...quiet } },
       ...(arr || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, k, opts.minQ ?? 0.05), color: ccol(c.name, i), extra: quiet }))];   // skip thin months, where one cargo swings the price
     const sets = [[opts.label === "Imports" ? "origin country" : "destination country", p.countries], ["customs district", p.districts]];
+    // Landed cost = goods value + tariff + freight and insurance (columns 2, 4 and 3).
+    const landed = (r) => r[3] != null && r[4] != null ? r[2] + r[4] + r[3] : null;
+    if ((p.total || []).some((r) => landed(r) != null)) sets.forEach(([by, arr]) => { if (arr?.length) linesChart(mk(`Landed cost by ${by}: goods + tariff + freight &amp; insurance (${opts.punit})`), lines(arr, landed), opts.pdp); });
     [[2, opts.label === "Imports" ? "goods value" : "value"], ...(hasCha ? [[3, "freight + insurance"]] : [])].forEach(([k, what]) => {
       sets.forEach(([by, arr]) => { if (arr?.length) linesChart(mk(`${opts.label.slice(0, -1)} price by ${by}, ${what} (${opts.punit})`), lines(arr, k), opts.pdp); });
     });
@@ -1177,6 +1180,10 @@
     if (p) {
       const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
       tradeBlock(grid, p, { label: "Imports", split: true, price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "¢/lb", pdp: 1 });
+      if (p.tariff_estimated_pct != null) {
+        const est = p.tariff_estimated_pct ? `For ${p.tariff_estimated_pct}% of the latest month's goods value, Census shows a tariff was owed but not how much, so it is estimated from the published rate for that origin and date.` : "All of the latest month's tariff comes from Census.";
+        box.appendChild(el("p", { className: "muted small" }, `Landed cost = goods value + tariff + freight and insurance. The tariff is the duty owed at entry, before any refunds. ${est} Months when a rate changed, and the month after, are less certain. Census reports zero freight on some bulk cargoes, such as much of the Chinese UCO, so landed cost is too low in those months.`));
+      }
     }
     ex.innerHTML = "";
     C.products.filter((x) => x.flow === "exports" && x.total).forEach((x) => {
@@ -1186,7 +1193,7 @@
       tradeBlock(grid, x, { label: "Exports", split: true, minQ: x.unit === "thousand t" ? 0.17 : 0.05, qf: toGal, unit: "million gal", dp: 1, price: (q, v) => v / (toGal(q) * 1e6), punit: "$/gal", pdp: 2 });
     });
     const hs = (h) => h.length === 10 ? `${h.slice(0, 4)}.${h.slice(4, 6)}.${h.slice(6)}` : h.length > 4 ? `${h.slice(0, 4)}.${h.slice(4)}` : h;
-    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Price lines skip months under 50 t (imports) or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
+    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Tariff is Census calculated duty (CAL_DUT_MO) plus the estimate described above. Price lines skip months under 50 t (imports) or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
   }
 
   let caSel = null;

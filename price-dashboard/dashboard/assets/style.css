@@ -109,8 +109,8 @@ button.ghost { background: transparent; }
 .tab { display: none; }
 .tab.on { display: block; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 12px 8px; position: relative; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
 .chart { height: 220px; }
 .chart.tall { height: 380px; }
 .chart.short { height: 160px; }
@@ -125,7 +125,7 @@ button.ghost { background: transparent; }
 .legend .sw { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .legend .v { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; margin-top: 10px; }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; text-align: left; display: block; width: 100%; }
 .tile .k { color: var(--text-secondary); font-size: 12px; }
 .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
@@ -166,7 +166,7 @@ table.news th { text-align: left; }
 .rsec { margin: 18px 0 8px; }
 .rsec h3 { font-size: 15px; margin: 0 0 4px; }
 .rsec p { margin: 0 0 10px; max-width: 1100px; line-height: 1.55; }
-.rcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+.rcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }
 .rchart { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 6px; }
 .rchart .rtitle { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
 .rchart .chart { height: 260px; }
@@ -175,7 +175,7 @@ table.news th { text-align: left; }
 .rtable { margin: 6px 0 18px; }
 .rtable p { margin: 4px 0 0; }
 .report .rhead { margin-top: 18px; }
-.rcharts.two-col { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); max-width: 100%; } @media (min-width: 900px) { .rcharts.two-col { grid-template-columns: 1fr 1fr; } }
+.rcharts.two-col { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); max-width: 100%; } @media (min-width: 900px) { .rcharts.two-col { grid-template-columns: 1fr 1fr; } }
 .sec-break { margin-top: 32px; padding-top: 14px; border-top: 2px solid var(--border); } .row-controls .links { margin: 0 0 0 12px; }
 
 .trgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
@@ -184,3 +184,13 @@ table.news th { text-align: left; }
 .trcard svg { width: 100%; height: 300px; display: block; overflow: visible; }
 .trtip { position: absolute; pointer-events: none; background: var(--text-primary); color: var(--surface-1); font-size: 12px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; display: none; z-index: 2; }
 .sub3 { font-size: 14px; margin: 14px 0 6px; }
+
+/* Phones: never wider than the screen; grid children may shrink below their content width */
+html, body { max-width: 100%; overflow-x: hidden; }
+.grid > *, .two > *, .rcharts > *, .trgrid > *, .tiles > * { min-width: 0; }
+.rtitle { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .rchart, .card { padding-left: 8px; padding-right: 8px; }
+  h2 { font-size: 15px; }
+}

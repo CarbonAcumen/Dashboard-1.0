@@ -1,0 +1,51 @@
+# US tariff rates used only where Census leaves a shipment's duty blank (duty code 79/70).
+# Everywhere else the dashboard uses the duty Census calculated.
+#
+# To record a new tariff: add a line [start date, rate] to the right list, and move
+# verified_through to the last Census month you checked.
+#   rate: extra % of goods value on top of the standard duty
+#   "=15": all-in cap, standard duty and extra tariff together come to 15%
+verified_through: "2026-10"
+
+# Standard duty by HTS code (longest matching prefix wins): % of value and/or US$ per kg
+standard:
+  "15021000": {per_kg: 0.0043}
+  "151800": {pct: 8.0}
+  "15180020": {per_kg: 0.063}
+  "1507": {pct: 19.1}
+  "1514": {pct: 6.4}
+  "15149950": {per_kg: 0.013}
+  "151529": {pct: 3.4}
+
+# Origins that pay no standard duty (trade agreements)
+free_standard: [CANADA, MEXICO, AUSTRALIA, "KOREA, SOUTH", SINGAPORE, CHILE, COLOMBIA, PERU, PANAMA, COSTA RICA,
+  DOMINICAN REPUBLIC, EL SALVADOR, GUATEMALA, HONDURAS, NICARAGUA, ISRAEL, JORDAN, MOROCCO, BAHRAIN, OMAN]
+
+# Extra tariffs by origin group. Sources: Federal Register notices; Section 301 actions of July 2026.
+groups:
+  default_10: [[2025-04-05, 10], [2026-02-24, 10], [2026-07-24, 10]]
+  default_12_5: [[2025-04-05, 10], [2026-02-24, 10], [2026-07-24, 12.5]]
+  eu: [[2025-04-05, 10], [2025-08-07, "=15"], [2026-02-24, 10], [2026-07-24, "=10"]]
+  japan_korea: [[2025-04-05, 10], [2025-08-07, "=15"], [2026-02-24, 10], [2026-07-24, "=12.5"]]
+  usmca: []                    # zero when the goods qualify; Census reports duty on the ones that don't
+members:
+  default_12_5: [AUSTRALIA, CHILE, COLOMBIA, URUGUAY, PERU, SINGAPORE, THAILAND, PHILIPPINES, COSTA RICA, DOMINICAN REPUBLIC]
+  eu: [AUSTRIA, BELGIUM, BULGARIA, CROATIA, CYPRUS, CZECH REPUBLIC, DENMARK, ESTONIA, FINLAND, FRANCE, GERMANY, GREECE,
+    HUNGARY, IRELAND, ITALY, LATVIA, LITHUANIA, LUXEMBOURG, MALTA, NETHERLANDS, POLAND, PORTUGAL, ROMANIA, SLOVAKIA,
+    SLOVENIA, SPAIN, SWEDEN]
+  japan_korea: [JAPAN, "KOREA, SOUTH"]
+  usmca: [CANADA, MEXICO]
+origins:
+  # China: Section 301 from 2019-2020 (7.5%) stays underneath everything added since
+  CHINA: [[2019-09-01, 15], [2020-02-14, 7.5], [2025-02-04, 17.5], [2025-03-04, 27.5], [2025-04-05, 37.5], [2025-04-09, 111.5],
+    [2025-04-10, 152.5], [2025-05-14, 37.5], [2025-11-10, 27.5], [2026-02-24, 17.5], [2026-07-24, 20]]
+  BRAZIL: [[2025-04-05, 10], [2025-08-07, 50], [2026-02-24, 10], [2026-07-22, 35], [2026-07-24, 37.5]]
+  NEW ZEALAND: [[2025-04-05, 10], [2025-08-07, 15], [2026-02-24, 10], [2026-07-24, 12.5]]
+  MALAYSIA: [[2025-04-05, 10], [2025-08-07, 19], [2026-02-24, 10], [2026-07-24, 10]]
+  INDONESIA: [[2025-04-05, 10], [2025-08-07, 19], [2026-02-24, 10], [2026-07-24, 10]]
+  VIETNAM: [[2025-04-05, 10], [2025-08-07, 20], [2026-02-24, 10], [2026-07-24, 12.5]]
+  INDIA: [[2025-04-05, 10], [2025-08-07, 25], [2025-08-27, 50], [2026-02-24, 10], [2026-07-24, 10]]
+# Canadian goods that pay a tariff even under USMCA (Section 338), by HTS prefix
+products:
+  CANADA:
+    "15180040": [[2026-09-15, 50]]
