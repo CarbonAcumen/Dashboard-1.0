@@ -129,6 +129,24 @@ eia:
     - {id: "PET.W_EPOOXE_YOP_NUS_MBBLD.W", name: "US fuel ethanol production (kb/d)"}
     - {id: "PET.WPULEUS3.W",  name: "US refinery utilization (%)"}
 
+# Demand tab: monthly renewable fuel demand, blend rates, moves between PADDs and
+# feedstock use (EIA, same EIA_API_KEY). codes: EIA product codes added together;
+# biodiesel / rd: the same feedstock split by plant type, where EIA publishes it.
+demand:
+  start: "2010-01"
+  feedstock_start: "2021-01"
+  feedstocks:
+    - {name: "Soybean oil",         group: oils, codes: [EPOOBDSO],   biodiesel: EPOOBDSOD,  rd: EPOOBDSOR}
+    - {name: "Tallow",              group: oils, codes: [EPOOBDFSTL]}
+    - {name: "Yellow grease (UCO)", group: oils, codes: [EPOOBDFSYG]}
+    - {name: "Corn oil (DCO)",      group: oils, codes: [EPOOBDCNO],  biodiesel: EPOOBDCNOD, rd: EPOOBDCNOR}
+    - {name: "Canola oil",          group: oils, codes: [EPOOBDCO],   biodiesel: EPOOBDCOD,  rd: EPOOBDCOR}
+    - {name: "White grease",        group: oils, codes: [EPOOBDFSWG]}
+    - {name: "Poultry fat",         group: oils, codes: [EPOOBDFSPT]}
+    - {name: "Other oils and fats", group: oils, codes: [EPOOBDVOO, EPOOBDAFO, EPOOBDAL]}
+    - {name: "Corn",                group: grain, codes: [EPOOBDAFC]}
+    - {name: "Grain sorghum",       group: grain, codes: [EPOOBDAFS]}
+
 # News tab: headlines + links only (no article text), from Google News search
 # feeds and the Federal Register. Edit the searches to change what shows up;
 # "require" keeps only headlines that match it (a regular expression).

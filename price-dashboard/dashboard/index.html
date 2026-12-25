@@ -25,6 +25,7 @@
     <button role="tab" data-tab="programs">LCFS Programs</button>
     <button role="tab" data-tab="rfs">RFS &amp; RINs</button>
     <button role="tab" data-tab="rd">RD Value Stack</button>
+    <button role="tab" data-tab="demand">Demand</button>
     <button role="tab" data-tab="fundamentals">Import/Export</button>
     <button role="tab" data-tab="cot">Positioning (CFTC)</button>
     <button role="tab" data-tab="equities">Equities</button>
@@ -130,6 +131,33 @@
       <div class="grid" id="eiaGrid"></div>
       <h2>California refineries <span class="muted">CEC Weekly Fuels Watch, thousand barrels (production per week; stocks at week end)</span></h2>
       <div class="grid" id="cecGrid"></div>
+    </section>
+
+    <section id="tab-demand" class="tab">
+      <h2>Renewable fuel demand and blend rates <span class="muted">EIA monthly, <span id="dmUnitNote"></span></span></h2>
+      <div class="row-controls"><span class="seg" role="group" aria-label="Units">
+        <button data-dmunit="kbd" class="on">Thousand b/d</button>
+        <button data-dmunit="gal">Million gal</button>
+      </span><span class="seg" role="group" aria-label="Averaging">
+        <button data-dmavg="m" class="on">Monthly</button>
+        <button data-dmavg="12">12-month average</button>
+      </span></div>
+      <div class="table-wrap"><table id="dmTable" class="data"></table></div>
+      <h2 class="sec-break">Demand <span class="muted">by fuel and by PADD</span></h2>
+      <div id="dmVolume" class="rcharts two-col"></div>
+      <p class="muted small dm-note">Demand is EIA's product supplied plus refinery and blender net inputs. EIA calculates product supplied as what is left after production, trade, stock changes and moves between PADDs, so a PADD can go negative when a shipment is counted late or missed, as renewable diesel in PADD 3 often does. The 12-month average smooths some of this. For renewable diesel, biodiesel and other biofuels, data starts in January 2021 for the US and January 2023 by PADD; ethanol goes back to 2010. Other biofuels include renewable jet fuel (SAF), naphtha, gasoline and heating oil. Charts show at least 3 years.</p>
+      <h2 class="sec-break">Blend rates <span class="muted">renewable share of each fuel pool, by volume</span></h2>
+      <div id="dmBlend" class="rcharts two-col"></div>
+      <p class="muted small dm-note">Ethanol % = ethanol ÷ finished gasoline supplied. Renewable diesel and biodiesel % = each fuel ÷ (distillate supplied + renewable diesel and biodiesel supplied unblended). Distillate includes heating oil as well as road diesel, so road diesel blend rates are higher than shown, mostly in PADD 1. All fuel = gasoline + diesel + jet fuel, including the biofuels in them. Other biofuels are shown against all fuel because EIA does not split them into jet, gasoline and heating oil.</p>
+      <h2 class="sec-break">Movements between PADDs <span class="muted">rail, tanker and barge, pipeline</span></h2>
+      <div class="row-controls" id="dmPicker" role="group" aria-label="Fuel"></div>
+      <div id="dmMoves" class="rcharts two-col"></div>
+      <div class="table-wrap" style="margin-top:14px"><table id="dmMoveTable" class="data"></table></div>
+      <p class="muted small dm-note" id="dmMoveNote"></p>
+      <h2 class="sec-break">Biofuel feedstock use <span class="muted">United States, monthly, million lb</span></h2>
+      <div id="dmFeed" class="rcharts two-col"></div>
+      <div class="table-wrap" style="margin-top:14px"><table id="dmFeedTable" class="data"></table></div>
+      <p class="muted small dm-note" id="dmFeedNote"></p>
     </section>
 
     <section id="tab-news" class="tab">

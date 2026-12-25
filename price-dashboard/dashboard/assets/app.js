@@ -1196,6 +1196,105 @@
     $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Tariff is Census calculated duty (CAL_DUT_MO) plus the estimate described above. Price lines skip months under 50 t (imports) or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
   }
 
+  /* ---------- Renewable fuel demand (EIA) ---------- */
+  let dmUnit = "kbd", dmAvg = "m", dmFuel = "ethanol";
+  const PADDS = ["PADD 1", "PADD 2", "PADD 3", "PADD 4", "PADD 5"];
+  const PADD_NAME = { US: "US total", "PADD 1": "PADD 1 (East Coast)", "PADD 2": "PADD 2 (Midwest)", "PADD 3": "PADD 3 (Gulf Coast)", "PADD 4": "PADD 4 (Rockies)", "PADD 5": "PADD 5 (West Coast)" };
+  const DM_FUELS = [["ethanol", "Ethanol", 4], ["rd", "Renewable diesel", 1], ["biodiesel", "Biodiesel", 6], ["other", "Other biofuels", 3]];
+  const DM_MODES = [["rail", "Rail", 1], ["water", "Tanker and barge", 3], ["pipeline", "Pipeline", 2]];
+  const paddColor = (i) => series([1, 2, 3, 4, 6][i]);
+  const daysIn = (d) => +d.slice(8, 10);                       // dates are month ends
+  const yearAgo = (d) => new Date(Date.UTC(+d.slice(0, 4) - 1, +d.slice(5, 7), 0)).toISOString().slice(0, 10);
+  // Monthly values, or trailing 12-month sums (only where all 12 months exist).
+  function dmRoll(arr) {
+    if (dmAvg === "m") return arr;
+    return arr.slice(11).map(([d], i) => [d, arr.slice(i, i + 12).reduce((s, [, v]) => s + v, 0)]);
+  }
+  // Thousand barrels per month -> the chosen unit; 12-month sums become an average.
+  function dmVol(arr) {
+    const days = dmRoll(arr.map(([d]) => [d, daysIn(d)])), n = dmAvg === "m" ? 1 : 12;
+    return dmRoll(arr).map(([d, v], i) => [d, dmUnit === "kbd" ? v / days[i][1] : v * 0.042 / n]);
+  }
+  const dmShare = (num, den) => { const m = new Map(dmRoll(den)); return dmRoll(num).filter(([d]) => m.get(d)).map(([d, v]) => [d, v / m.get(d) * 100]); };
+  // Bars stacked up from zero for positive values and down from zero for negative ones.
+  function signedBars(box, groups, colors, dp = 0) {
+    const c = makeChart($(".chart", box)); const maps = groups.map((g) => new Map(g.data));
+    const dates = [...new Set(groups.flatMap((g) => g.data.map(([d]) => d)))].sort();
+    [1, -1].forEach((sign) => {
+      const cum = dates.map(() => 0);
+      const layers = maps.map((m) => dates.map((d, i) => { const v = m.get(d) || 0; return (cum[i] += v * sign > 0 ? v : 0); }));
+      if (sign < 0 && !cum.some((v) => v < 0)) return;
+      for (let gi = groups.length - 1; gi >= 0; gi--) addBars(c, dates.map((d, i) => ({ time: d, value: layers[gi][i] })), colors[gi], { priceFormat: numFmt(dp), lastValueVisible: false });
+    });
+    fit(c);
+    const draw = (t) => legendStatic($(".legend", box), groups.map((g, gi) => ({ name: g.name, color: colors[gi], v: maps[gi].get(t ?? dates.at(-1)) || 0 })), dp);
+    draw(); c.subscribeCrosshairMove((p) => draw(p.time));
+  }
+  function renderDemand() {
+    const X = D.demand, top = $("#dmTable"), vol = $("#dmVolume"), bl = $("#dmBlend"), mv = $("#dmMoves"), fd = $("#dmFeed"), pk = $("#dmPicker");
+    [vol, bl, mv, fd, pk].forEach((b) => { b.innerHTML = ""; }); $("#dmMoveTable").innerHTML = $("#dmFeedTable").innerHTML = "";
+    if (!X) { top.innerHTML = ""; $$("#tab-demand .dm-note").forEach((n) => { n.innerHTML = ""; }); return noData(vol, "renewable fuel demand", "It fills in on the next full run (needs the <code>EIA_API_KEY</code> secret)."); }
+    const mk = (g, t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); g.appendChild(b); return b; };
+    const F = X.fuels, P = X.pools, unit = dmUnit === "kbd" ? "thousand b/d" : "million gal per month", dp = dmUnit === "kbd" ? 0 : 1;
+    const tag = dmAvg === "m" ? "" : ", 12-month average", quiet = { lastValueVisible: false };
+    const areas = ["US", ...PADDS], bio = (a) => sumMaps([F.rd[a], F.biodiesel[a]]), all = (a) => sumMaps(DM_FUELS.map(([f]) => F[f][a].filter(([d]) => d >= F.rd[a][0][0])));
+    const shares = [["Ethanol % of gasoline", (a) => dmShare(F.ethanol[a], P.gasoline[a])], ["RD % of diesel", (a) => dmShare(F.rd[a], P.diesel[a])],
+      ["Biodiesel % of diesel", (a) => dmShare(F.biodiesel[a], P.diesel[a])], ["RD + biodiesel % of diesel", (a) => dmShare(bio(a), P.diesel[a])],
+      ["Other % of all fuel", (a) => dmShare(F.other[a], P.all[a])], ["All biofuels % of all fuel", (a) => dmShare(all(a), P.all[a])]];
+
+    top.innerHTML = `<thead><tr><th>${mon(X.as_of)}${tag}</th>${DM_FUELS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Total</th>${shares.map(([n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${areas.map((a) =>
+      `<tr><td>${PADD_NAME[a]}</td>${DM_FUELS.map(([f]) => `<td>${fmt(last(dmVol(F[f][a]))?.[1], dp)}</td>`).join("")}<td>${fmt(last(dmVol(all(a)))?.[1], dp)}</td>${shares.map(([, s]) => `<td>${fmt(last(s(a))?.[1], 1)}%</td>`).join("")}</tr>`).join("")}</tbody>`;
+    $("#dmUnitNote").textContent = `volumes in ${unit}`;
+
+    const fuelGroups = (fs) => fs.map(([f, n]) => ({ name: n, data: inRangeQ(dmVol(F[f].US)) }));
+    signedBars(mk(vol, `US demand by fuel (${unit}${tag})`), fuelGroups(DM_FUELS).map((g) => ({ ...g, data: g.data.filter(([d]) => d >= F.rd.US[0][0]) })), DM_FUELS.map(([, , c]) => series(c)), dp);
+    signedBars(mk(vol, `US demand excluding ethanol (${unit}${tag})`), fuelGroups(DM_FUELS.slice(1)), DM_FUELS.slice(1).map(([, , c]) => series(c)), dp);
+    DM_FUELS.forEach(([f, n]) => signedBars(mk(vol, `${n} demand by PADD (${unit}${tag})`), PADDS.map((a) => ({ name: a, data: inRangeQ(dmVol(F[f][a])) })), PADDS.map((_, i) => paddColor(i)), dp));
+
+    const usCols = [4, 1, 6, 2, 3, 8];
+    linesChart(mk(bl, `US blend rates (%${tag})`), shares.map(([n, s], i) => ({ name: n, data: inRangeQ(s("US")), color: series(usCols[i]), extra: quiet })), 1);
+    shares.forEach(([n, s]) => linesChart(mk(bl, `${n}, by PADD (%${tag})`), [...PADDS.map((a, i) => ({ name: a, data: inRangeQ(s(a)), color: paddColor(i), extra: quiet })),
+      { name: "US", data: inRangeQ(s("US")), color: css("--ink"), extra: { ...quiet, lineStyle: 2 } }], 1));
+
+    DM_FUELS.forEach(([f, n]) => { const b = el("button", { type: "button", className: f === dmFuel ? "on" : "", textContent: n }); b.addEventListener("click", () => { dmFuel = f; rerenderKeep("demand", pk); }); pk.appendChild(b); });
+    dmMoves(X, mv, mk, unit, dmFuel === "ethanol" ? dp : 1, tag); dmFeed(X, fd, mk);
+  }
+  function dmMoves(X, grid, mk, unit, dp, tag) {
+    const rows = X.movements[dmFuel], fuel = DM_FUELS.find(([f]) => f === dmFuel)[1], months = X.fuels.ethanol.US.map(([d]) => d);
+    const from = months.at(-13), sum12 = (arr) => arr.filter(([d]) => d > from).reduce((s, [, v]) => s + v, 0);
+    // Missing months are zero: EIA only lists a route when something moved.
+    const line = (list) => { const m = new Map(sumMaps(list.map((r) => r.data))); return months.map((d) => [d, m.get(d) || 0]); };
+    const show = (list) => inRangeQ(dmVol(line(list)));
+    const note = $("#dmMoveNote");
+    note.innerHTML = `${dmFuel === "rd" ? "EIA's rail data for renewable diesel starts in January 2022, so earlier totals are too low. " : dmFuel === "other" ? "EIA publishes almost no movements of other biofuels. " : ""}EIA has not published pipeline movements for any biofuel since 2010, so pipeline shows as zero. Rail volumes are EIA estimates. Only moves between PADDs are covered, not moves inside one. Source: EIA Petroleum Supply Monthly.`;
+    signedBars(mk(grid, `${fuel} moved between PADDs, by mode (${unit}${tag})`), DM_MODES.map(([m, n]) => ({ name: n, data: show(rows.filter((r) => r.mode === m)) })), DM_MODES.map(([, , c]) => series(c)), dp);
+    const routes = [...new Set(rows.map((r) => `${r.from} → ${r.to}`))].map((n) => { const rs = rows.filter((r) => `${r.from} → ${r.to}` === n); return { name: n, rs, v: sum12(line(rs)) }; }).sort((a, b) => b.v - a.v);
+    const big = routes.slice(0, 6), rest = routes.slice(6);
+    const rg = big.map((r) => ({ name: r.name, data: show(r.rs) })); if (rest.length) rg.push({ name: "Other routes", data: show(rest.flatMap((r) => r.rs)) });
+    signedBars(mk(grid, `${fuel} moved between PADDs, by route (${unit}${tag})`), rg, rg.map((g, i) => g.name === "Other routes" ? neutral() : series([1, 2, 3, 4, 6, 8][i])), dp);
+    const net = (a) => { const i = line(rows.filter((r) => r.to === a)), o = new Map(line(rows.filter((r) => r.from === a))); return i.map(([d, v]) => [d, v - o.get(d)]); };
+    signedBars(mk(grid, `${fuel} net receipts by PADD, in minus out (${unit}${tag})`), PADDS.map((a) => ({ name: a, data: inRangeQ(dmVol(net(a))) })), PADDS.map((_, i) => paddColor(i)), dp);
+    const prior = yearAgo(X.as_of), at = (arr, d) => dmVol(arr).find(([x]) => x === d)?.[1];
+    const tr = (name, list) => { const t = at(line(list), X.as_of), y = at(line(list), prior); return `<tr><td>${name}</td>${DM_MODES.map(([m]) => `<td>${fmt(at(line(list.filter((r) => r.mode === m)), X.as_of), dp)}</td>`).join("")}<td>${fmt(t, dp)}</td><td>${fmt(y, dp)}</td><td>${signed(+(t - y).toFixed(dp), dp)}</td></tr>`; };
+    const live = routes.filter((r) => at(line(r.rs), X.as_of) || at(line(r.rs), prior));
+    $("#dmMoveTable").innerHTML = `<thead><tr><th>${fuel}, ${mon(X.as_of)}${tag}</th>${DM_MODES.map(([, n]) => `<th>${n}</th>`).join("")}<th>Total</th><th>Year ago</th><th>Change</th></tr></thead><tbody>${live.map((r) => tr(r.name, r.rs)).join("")}${tr("All routes", rows)}</tbody>`;
+  }
+  function dmFeed(X, grid, mk) {
+    const oils = X.feedstocks.filter((f) => f.group === "oils"), grain = X.feedstocks.filter((f) => f.group === "grain");
+    const col = (f, i) => /^Other/.test(f.name) ? neutral() : series([6, 2, 4, 3, 1, 8, 7][i]);
+    const tot = sumMaps(oils.map((f) => f.data)), tm = new Map(tot), one = (v) => v;
+    stackedBars(mk(grid, "Oils and fats used for biofuels (million lb per month)"), oils.map((f) => ({ name: f.name, data: inRangeQ(f.data) })), oils.map(col), one);
+    stackedBars(mk(grid, "Share of oils and fats (%)"), oils.map((f) => ({ name: f.name, data: inRangeQ(f.data.map(([d, v]) => [d, v / tm.get(d) * 100])) })), oils.map(col), one, 1);
+    const split = [["rd", "Renewable diesel plants", 1], ["biodiesel", "Biodiesel plants", 6]];
+    oils.filter((f) => f.rd).forEach((f) => stackedBars(mk(grid, `${f.name} by plant type (million lb per month)`), split.map(([k, n]) => ({ name: n, data: inRangeQ(f[k]) })), split.map(([, , c]) => series(c)), one));
+    stackedBars(mk(grid, "Corn and grain sorghum used for biofuels (million lb per month)"), grain.map((f) => ({ name: f.name, data: inRangeQ(f.data) })), [series(4), series(8)], one);
+    const end = tot.at(-1)[0], ago = yearAgo(end), prev = tot.at(-2)[0], Y = +end.slice(0, 4), M = +end.slice(5, 7);
+    const row = (n, d, share) => { const v = valAt(d, end), y1 = ytd(d, Y, M), y0 = ytd(d, Y - 1, M), c = pctChg(y1, y0); return `<tr><td>${n}</td><td>${fmt(v, 0)}</td><td>${fmt(valAt(d, prev), 0)}</td><td>${fmt(valAt(d, ago), 0)}</td><td>${share ? fmt(v / tm.get(end) * 100, 1) + "%" : ""}</td><td>${fmt(y1, 0)}</td><td>${fmt(y0, 0)}</td><td>${c == null ? "–" : signed(c, 0) + "%"}</td></tr>`; };
+    $("#dmFeedTable").innerHTML = `<thead><tr><th>Million lb</th><th>${mon(end)}</th><th>${mon(prev)}</th><th>${mon(ago)}</th><th>Share of oils and fats</th><th>${Y} YTD</th><th>${Y - 1} YTD</th><th>YTD change</th></tr></thead><tbody>${oils.map((f) => row(f.name, f.data, true)).join("")}${row("Total oils and fats", tot, true)}${grain.map((f) => row(f.name, f.data, false)).join("")}</tbody>`;
+    const gaps = X.feedstocks.filter((f) => f.withheld.length).map((f) => `${f.name} (${f.withheld.length} months, latest ${mon(f.withheld.at(-1))})`);
+    $("#dmFeedNote").innerHTML = `US total; EIA does not publish feedstock use by PADD. EIA withholds some months to protect individual companies, and those months show as zero, so totals are too low: ${gaps.join(", ")}. The plant-type splits also have withheld months. Small volumes of recycled, forestry and other feedstocks are left out. Source: EIA Monthly Biofuels Capacity and Feedstocks Update.`;
+  }
+
   let caSel = null;
   function renderStatcan() {
     const box = $("#caImports"), pk = $("#caPicker"); if (!box) return;
@@ -1317,7 +1416,7 @@
   }
 
   /* ---------- tabs & state ---------- */
-  const renderers = { overview: renderOverview, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); renderCensus(); renderStatcan(); }, news: renderNews, rd: renderRd };
+  const renderers = { overview: renderOverview, equities: renderEquities, rfs: renderRfs, programs: renderPrograms, cot: renderCot, fundamentals: () => { renderFundamentals(); renderCec(); renderCensus(); renderStatcan(); }, news: renderNews, rd: renderRd, demand: renderDemand };
   // Re-render the tab without moving the page: keep the clicked control at the same spot on screen.
   function rerenderKeep(tab, anchor) {
     const y0 = anchor.getBoundingClientRect().top, sx = window.scrollX, sy = window.scrollY;
@@ -1350,6 +1449,12 @@
     $$("[data-cotview]").forEach((b) => b.addEventListener("click", () => {
       cotView = b.dataset.cotview; $$("[data-cotview]").forEach((x) => x.classList.toggle("on", x === b)); renderTab("cot");
     }));
+    $$("[data-dmunit]").forEach((b) => b.addEventListener("click", () => {
+      dmUnit = b.dataset.dmunit; $$("[data-dmunit]").forEach((x) => x.classList.toggle("on", x === b)); rerenderKeep("demand", b);
+    }));
+    $$("[data-dmavg]").forEach((b) => b.addEventListener("click", () => {
+      dmAvg = b.dataset.dmavg; $$("[data-dmavg]").forEach((x) => x.classList.toggle("on", x === b)); rerenderKeep("demand", b);
+    }));
     $("#cotMarket").addEventListener("change", () => renderTab("cot"));
     $("#newsSearch").addEventListener("input", () => renderTab("news"));
     $$("[data-rdview]").forEach((b) => b.addEventListener("click", () => {
@@ -1365,7 +1470,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins", "census_trade", "canada_racks", "statcan_trade"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins", "census_trade", "canada_racks", "statcan_trade", "demand"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");
