@@ -112,6 +112,15 @@ programs:
     api: "https://data-donnees.az.ec.gc.ca/api"
     root: "/climate/products/clean-fuel-regulations-credit-market-reporting/En"
     catalogue: "https://data-donnees.az.ec.gc.ca/data/climate/products/clean-fuel-regulations-credit-market-reporting/En/monthly-quarterly-credit-transfer-datasets?lang=en"
+    # Canada CFR page (fetch_cfr.py). The estimates are in pipeline/cfr_estimates/*.csv;
+    # change this date when you update them.
+    estimates_as_of: "December 2026"
+    statcan_zip: "https://www150.statcan.gc.ca/n1/tbl/csv/25100081-eng.zip"
+    # Deficits = fossil litres x CI step (gCO2e/MJ below baseline) x MJ per litre x scale
+    # (scale makes 2025 match ECCC's 15.6 Mt estimate).
+    ci_step: {2023: 3.5, 2024: 5.0, 2025: 6.5, 2026: 8.0, 2027: 9.5, 2028: 11.0, 2029: 12.5, 2030: 14.0}
+    mj_per_litre: {gasoline: 34.69, diesel: 38.65}
+    deficit_scale: 0.9394
   new_mexico:
     reports_page: "https://www.env.nm.gov/clean-transportation-fuel-program/departmental-reports/"
     # Read off the "Credit Generation by Fuel Type" chart, which NMED publishes only as a picture.

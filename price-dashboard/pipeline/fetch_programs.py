@@ -275,8 +275,7 @@ def cfr_table(raw, period_col):
 
 
 def canada_cfr(cfg):
-    out = {"name": "Canada CFR", "units": "C$/credit (t CO2e)",
-           "note": "ECCC publishes CFR credit prices and credits created, but not deficits, so there is no bank / deficit ratio for Canada yet."}
+    out = {"name": "Canada CFR", "units": "C$/credit (t CO2e)"}  # credits, deficits and bank: fetch_cfr.py
     x = [p for p in eccc_list(cfg, "monthly-quarterly-credit-transfer-datasets") if p.lower().endswith(".xlsx")]
     if not x:
         raise ValueError("CFR credit transfer workbook not found")
@@ -292,26 +291,6 @@ def canada_cfr(cfg):
     r = m.dropna(subset=["low", "high"])
     out["price_range"] = [[d.strftime("%Y-%m-%d"), float(lo), float(hi)] for d, lo, hi in zip(r["date"], r["low"], r["high"])]
     out["source"] = cfg["catalogue"]
-    # Credits created from low-CI fuels (compliance category 2, liquids), from the quarterly PDF reports.
-    created = []
-    try:
-        import pdfplumber
-        for folder in sorted(f for f in eccc_list(cfg, "", dirs=True) if re.fullmatch(r"20\d\d", f)):  # one folder per year of quarterly reports
-            for p in eccc_list(cfg, folder):
-                mq = re.search(r"(20\d\d) Quarterly .*Q([1-4])", p)
-                if not (mq and p.lower().endswith(".pdf")):
-                    continue
-                with pdfplumber.open(io.BytesIO(eccc_file(cfg, p))) as pdf:
-                    text = "\n".join(pg.extract_text() or "" for pg in pdf.pages[:8])
-                t = re.search(r"^Total Liquid ([\d,]+) ([\d,]+) ([\d,]+) ([\d,]+)", text, re.M)
-                if t:
-                    v = [int(g.replace(",", "")) for g in t.groups()]
-                    created.append([pd.Period(f"{mq.group(1)}Q{mq.group(2)}", "Q").end_time.strftime("%Y-%m-%d"), v[1] + v[3]])
-    except Exception as e:
-        print(f"  ! CFR quarterly reports: {e}")
-    if created:
-        out["quarterly"] = {"Credits": {"Low-CI liquid fuels (category 2)": sorted(created)}}
-        out["quarterly_source"] = cfg["catalogue"]
     return out
 
 

@@ -586,6 +586,10 @@
   function addSeries(a, b) { if (!b) return a; const m = new Map(b); return a.map(([d, v]) => [d, v + (m.get(d) || 0)]); }
   // Total credits, deficits and bank per quarter (or per year for BC).
   function balance(p) {
+    if (p.name.startsWith("Canada") && D.cfr) {
+      const { credits, deficits, bank } = D.cfr.balance;
+      return { credits, deficits, bank, est: true, per: 1 };
+    }
     const Q = p.quarterly;
     if (Q && Q["Deficits"]) {
       let credits = pick(Q["Project Type"], "Total Credits");
@@ -948,6 +952,97 @@
     return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, [pv, v]]) => [k, pv / v, v]);
   }
   const trQ = (arr, f) => { const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.max(0, Math.floor(f * (s.length - 1))))]; };
+  /* ---------- Canada CFR: the quarterly credit market report, without the price forecast ---------- */
+  function correlation(a, b) {              // two [[date, value]] series, on the dates they share
+    const m = new Map(b), xy = a.filter(([d]) => m.has(d)).map(([d, v]) => [v, m.get(d)]);
+    if (xy.length < 6) return null;
+    const mean = (i) => xy.reduce((t, r) => t + r[i], 0) / xy.length, mx = mean(0), my = mean(1);
+    let sxy = 0, sxx = 0, syy = 0;
+    xy.forEach(([x, y]) => { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; });
+    return sxy / Math.sqrt(sxx * syy);
+  }
+  function monthlyMean(arr) {               // simple mean per calendar month, dated at month end
+    const m = new Map();
+    (arr || []).forEach(([d, v]) => { const k = d.slice(0, 7), a = m.get(k) || [0, 0]; a[0] += v; a[1] += 1; m.set(k, a); });
+    return [...m.entries()].sort().map(([k, [t, n]]) => [new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).toISOString().slice(0, 10), t / n]);
+  }
+  function renderCanada(p, body) {
+    const C = D.cfr, B = C.balance, M = (v) => v / 1e6, asOf = `Estimate, ${C.estimates_as_of}.`;
+    const put = (title, head, rows, note) => {
+      const box = el("div", { className: "rtable" }, `${title ? `<h3>${title}</h3>` : ""}<div class="table-wrap"><table class="data"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${note ? `<p class="muted small">${note}</p>` : ""}`);
+      body.appendChild(box);
+    };
+    const line = (name, data, color, extra) => ({ name, data, color, extra: { lastValueVisible: false, ...extra } });
+    const mt = (arr) => arr.map(([d, v]) => [d, M(v)]);
+    const dash = { lineStyle: LWC.LineStyle.Dashed };
+
+    // Price against the program's ceilings
+    const CP = C.compliance_prices, step = (i) => p.price.filter(([d]) => CP[d.slice(0, 4)]).map(([d]) => [d, CP[d.slice(0, 4)][i]]);
+    const [a1, a2] = section(body, "Credit price and trading volume", "<i>Volume-weighted average of all priced transfers each month (ECCC). The compliance fund price is what a supplier pays per credit into a registered fund; the clearance cap is the most a credit can sell for in ECCC's credit clearance mechanism. The highest trade in a month can be between related companies. Unpriced transfers are credits moved without a reported price.</i>",
+      ["Monthly Average vs Fund Price and Clearance Cap (C$/t)", "Credits Transferred per Month (1,000 t)"]);
+    linesChart(a1, [line("Average", p.price, series(2)), line("Highest trade", (p.price_range || []).map(([d, , hi]) => [d, hi]), neutral(), { lineWidth: 1 }), line("Fund price", step(0), series(1), dash), line("Clearance cap", step(1), series(4), dash)], 0);
+    stackedBars(a2, [{ name: "Priced", data: p.volume || [] }, { name: "Unpriced", data: p.unpriced_volume || [] }], [series(1), series(4)]);
+
+    // Credits created and supply
+    const cc = Object.entries(C.created).map(([name, data]) => ({ name, data }));
+    const [b1, b2] = section(body, "Credit creation", `<i>First chart: credits reported by ECCC in its quarterly reports (Table 3). It adds new quarters by itself when ECCC posts them. Second chart: every credit source, with 2026 estimated from Statistics Canada volumes and electricity, station fuels and carbon capture estimated for all years after 2023. ${asOf} The rollover is the credits carried in from the old Renewable Fuels Regulations.</i>`,
+      ["Credits from Low-Carbon Fuels, Reported (1,000 t)", "All Credits by Source, Estimated (1,000 t)"]);
+    stackedBars(b1, cc, [series(4), series(9), series(1), series(3), series(8)]);
+    stackedBars(b2, [["Ethanol", "ethanol", 4], ["RD, biodiesel, SAF", "rd_bd", 1], ["RNG and biogas", "rng", 8], ["Electricity", "electricity", 3], ["Station fuels", "stations", 6], ["Carbon capture, other projects", "ccs_other", 7], ["Credit adjustments", "adjustments", 5]].map(([name, k]) => ({ name, data: B[k] })).concat([{ name: "Rollover", data: B.rfr_rollover }]),
+      [4, 1, 8, 3, 6, 7, 5].map((n) => series(n)).concat([neutral()]));
+
+    const S = C.supply.quarterly, flows = (k) => [["Used in Canada", "use", 1, { lineWidth: 3 }], ["Imports", "imports", 2], ["Produced in Canada", "production", 6], ["Exports", "exports", 4]].map(([n, f, c, x]) => line(n, S[`${k}_${f}`], series(c), x));
+    const [s1, s2, s3, s4] = section(body, "Fuel supply", "<i>Statistics Canada monthly supply table, by quarter, in million litres. Used in Canada = production + imports − exports − stock build. Renewable diesel and biodiesel are reported as one line. Blend shares are 12-month rolling, by volume. Starts in 2020, when Statistics Canada began reporting renewable fuel plant output.</i>",
+      ["Ethanol (million L per quarter)", "Renewable Diesel + Biodiesel (million L per quarter)", "Blend Share, 12-Month Rolling (%)", "Gasoline and Distillate Sold (million L per quarter)"]);
+    linesChart(s1, flows("ethanol"), 0); linesChart(s2, flows("rd_bd"), 0);
+    const bl = Object.entries(C.supply.blend); linesChart(s3, bl.map(([n, d], i) => line(n, d, series([4, 1][i]))), 1);
+    linesChart(s4, [line("Gasoline", S.gasoline_sold, series(2)), line("Distillate (diesel)", S.distillate_sold, series(1))], 0);
+
+    // Deficits, bank and ratio
+    const [d1, d2, d3, d4] = section(body, "Deficits and the credit bank", `<i>ECCC does not publish deficits. They are calculated from Statistics Canada gasoline and diesel volumes less renewable fuel, times the year's required carbon intensity cut, and scaled so 2025 matches ECCC's 15.6 million t estimate. The bank adds up credits minus deficits since June 2022 and counts only credit sources that can be traced. ${asOf}</i>`,
+      ["Deficits by Fuel (1,000 t)", "Credits vs Deficits (1,000 t)", "Net Credits vs Bank (1,000 t)", "Bank / Deficit Ratio vs Credit Price"]);
+    stackedBars(d1, Object.entries(C.deficits).map(([name, data]) => ({ name, data })), [series(2), series(1)]);
+    const k = (arr) => arr.map(([d, v]) => [d, K(v)]), since = (arr) => arr.filter(([d]) => d >= "2023-07-01");
+    linesChart(d2, [line("Credits", k(since(B.credits)), series(6)), line("Deficits", k(since(B.deficits)), series(2))], 0);
+    comboChart(d3, { name: "Net credits", data: k(since(B.net)), color: series(6), negColor: series(2) }, { name: "Bank", data: k(since(B.bank)), color: series(1) });
+    comboChart(d4, { name: "Quarters of deficits in the bank", data: bankRatio(p).ratio, color: series(1) }, { name: "Credit price, C$/t", data: since(p.quarterly_price || []), color: series(2) }, 1, 0);
+
+    // Annual balance
+    const ys = [...new Set(B.credits.map(([d]) => d.slice(0, 4)))], end = last(B.bank)[0];
+    const sum = (key, y) => B[key].filter(([d]) => d.startsWith(y)).reduce((t, [, v]) => t + v, 0), m2 = (v) => fmt(M(v), 2);
+    put(`Annual credit balance <span class="muted">million t CO2e, estimated</span>`, ["Year", "Gasoline deficits", "Diesel deficits", "Total deficits", "Credits and adjustments", "Net", "Bank at year end"],
+      ys.map((y) => { const lastQ = B.bank.filter(([d]) => d.startsWith(y)).at(-1); return [lastQ[0] === end && !end.endsWith("12-31") ? `${y} (to ${qLabel(end).slice(0, 2)})` : y, m2(sum("gasoline_deficits", y)), m2(sum("diesel_deficits", y)), m2(sum("deficits", y)), m2(sum("credits", y)), signed(M(sum("net", y)), 2), m2(lastQ[1])]; }),
+      "2022 starts in June. Deficits start in July 2023. 2023 credits include the 2.77 million t rollover.");
+
+    // Economics
+    const V = C.cost, d4rin = monthlyMean(D.epa_rins?.price?.D4), inCfr = d4rin.filter(([d]) => d >= p.price[0][0]);
+    const pre = correlation(p.price.filter(([d]) => d < "2025-01-01"), d4rin), post = correlation(p.price.filter(([d]) => d >= "2025-01-01"), d4rin);
+    const corr = pre != null && post != null ? ` Monthly correlation between the two: ${fmt(pre, 2)} through 2024 and ${fmt(post, 2)} since January 2025.` : "";
+    const [e1, e2, e3] = section(body, "What it costs to bring in renewable diesel", `<i>Breakeven is the credit price at which imported renewable diesel costs the same as diesel in Canada (import cost less diesel price, divided by the credits it earns and the deficits it avoids). US value is 1.7 D4 RINs plus the California LCFS credit. Those two charts: ${asOf} D4 RIN is EPA's reported price.${corr}</i>`,
+      ["Renewable Diesel Breakeven vs Credit Price (C$/t)", "Value per Litre: US vs Canada CFR (C$/L)", "CFR Credit Price vs D4 RIN"]);
+    linesChart(e1, [line("Breakeven credit price", V.hdrd_breakeven_cad_t, series(1)), line("CFR credit price", p.price, series(2))], 0);
+    linesChart(e2, [line("US: D4 RIN + California LCFS", V.us_value_stack_cad_l, series(1)), line("Canada: CFR", V.cfr_value_cad_l, series(2))], 2);
+    if (inCfr.length) {
+      const c = linesChart(e3, [line("CFR, C$/t (left)", p.price, series(2), { priceScaleId: "left", priceFormat: numFmt(0) }), line("D4 RIN, US$ (right)", inCfr, series(1), { priceFormat: numFmt(2) })], 2, { leftPriceScale: { visible: true, borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.08 } } });
+      c.priceScale("left").applyOptions({ visible: true });
+    } else e3.remove();
+
+    // Outlook (volumes only)
+    const O = C.outlook, yr = (key, f = 1) => O.map((r) => [`${r.year}-12-31`, r[key] * f]), one = (v) => v;
+    const [o1, o2, o4, o3] = section(body, `Supply outlook to ${last(O).year}`, `<i>What happens to the credit bank if blending stays at 2026 rates (ethanol 11.9% of gasoline, renewable diesel and biodiesel 9.0% of distillate) while the requirement tightens each year. A negative bank is the shortfall. The last chart is the renewable diesel and biodiesel share of distillate needed to avoid it, with ethanol rising to 15% by 2030. ${asOf} No prices are assumed or forecast here.</i>`,
+      ["Credits by Source at 2026 Blend Rates (million t)", "Deficits vs Credits (million t)", "Credit Bank at Year End (million t)", "RD + Biodiesel Share Needed (% of distillate)"]);
+    stackedBars(o1, [["Ethanol", "ethanol"], ["RD and biodiesel", "rd_bd"], ["Carbon capture", "ccs"], ["Renewable gas", "domestic_gas"], ["US RNG", "us_rng"], ["Other", "other"], ["Credit adjustments", "adjustments"]].map(([name, key]) => ({ name, data: yr(key) })), [4, 1, 7, 8, 6, 3, 5].map((n) => series(n)), one, 1);
+    linesChart(o2, [line("Deficits", yr("deficits"), series(2)), line("Credits", yr("credits"), series(6))], 1);
+    const bc = makeChart($(".chart", o4)), bd = O.map((r) => ({ time: `${r.year}-12-31`, value: r.bank_end, color: series(r.bank_end < 0 ? 2 : 1) }));
+    const bs = addBars(bc, bd, series(1), { priceFormat: numFmt(1), lastValueVisible: false }); fit(bc);
+    liveLegend(bc, $(".legend", o4), [{ name: "Bank (red = shortfall)", color: series(2), s: bs, data: bd }], 1);
+    linesChart(o3, [line("To keep two quarters in the bank", yr("rd_share_two_quarter"), series(1)), line("To keep the bank at zero", yr("rd_share_zero_bank"), series(4)), line("2026 rate", O.map((r) => [`${r.year}-12-31`, O[0].rd_share_zero_bank]), neutral(), dash)], 1);
+    put(`Shortfall vs room to cover it <span class="muted">million t CO2e, at 2026 blend rates</span>`, ["Year", "Deficits", "Credits", "Net", "Bank at year end", "Shortfall", "Fund limit (10%)", "Fund limit if raised to 15%", "Deferral room (10%)"],
+      O.map((r) => [r.year, fmt(r.deficits, 1), fmt(r.credits, 1), signed(r.net, 1), signed(r.bank_end, 1), fmt(r.gap, 1), fmt(r.fund_10pct, 1), fmt(r.fund_15pct, 1), fmt(r.deferral, 1)]),
+      "Suppliers can pay into a compliance fund for up to 10% of their requirement, and defer up to 10%. The shortfall is deficits not covered by that year's credits plus the bank carried in.");
+    body.appendChild(el("p", { className: "muted small" }, `Source: <a href="${p.source}" target="_blank" rel="noopener">ECCC credit market reports</a>, <a href="https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=2510008101" target="_blank" rel="noopener">Statistics Canada table 25-10-0081-01</a>, EPA, and Carbon Acumen estimates.`));
+  }
+
   function renderTrades(prog, body) {
     if (prog) { renderTrades.prog = prog; renderTrades.body = body; }
     prog = renderTrades.prog; body = renderTrades.body; if (!prog || !body) return;
@@ -1065,7 +1160,7 @@
       bl.push({ name: p.name + (r.est ? " (est.)" : ""), color, s: addLine(bc, data, color, { pointMarkersVisible: true, priceFormat: numFmt(1) }), data });
     });
     fit(bc); liveLegend(bc, $("#bankRatioLegend"), bl, 1);
-    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon, Washington and New Mexico (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet. Both charts start in 2019.";
+    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon, Washington and New Mexico (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada (est.) uses deficits calculated from Statistics Canada fuel volumes, because ECCC does not publish them. Both charts start in 2019.";
 
 
     const picker = $("#progPicker"); picker.innerHTML = "";
@@ -1081,6 +1176,7 @@
     if (p.name.startsWith("New Mexico") && (p.quarterly || p.forecast)) return renderNewMexico(p, body);
     if (p.note) body.appendChild(el("div", { className: "note" }, p.note));
     renderTrades(p, body);
+    if (p.name.startsWith("Canada") && D.cfr) return renderCanada(p, body);
     if (renderReport(p, body)) return;
     // Bank ratio against price for this program: two stacked charts, same dates.
     const r = bankRatio(p);
@@ -1539,7 +1635,7 @@
 
   async function init() {
     wire();
-    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins", "census_trade", "canada_racks", "statcan_trade", "demand"];
+    const names = ["futures", "equities", "cftc", "cftc_equity", "epa_rins", "ice", "lcfs", "lcfs_quarterly", "programs", "eia", "manual", "epa_rin_flows", "cec", "news", "rfs", "rd_margins", "census_trade", "canada_racks", "statcan_trade", "demand", "cfr"];
     const got = await Promise.all(names.map(load));
     names.forEach((n, i) => { D[n] = got[i]; });
     const sel = $("#cotMarket");
