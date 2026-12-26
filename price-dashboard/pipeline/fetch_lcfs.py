@@ -92,6 +92,37 @@ def main():
     quarterly(cfg)
 
 
+NG_GROUPS = [("negative_ci", r"dairy|swine|manure|animal"), ("fossil", r"fossil"),
+             ("other_rng", r"landfill|digestion|waste ?water|sludge")]
+
+
+def natural_gas(content: bytes) -> dict:
+    """Natural gas used as vehicle fuel, by feedstock: negative-CI RNG (dairy and
+    swine manure), other RNG (landfill, wastewater, food waste) and fossil gas.
+    {volume|credits|deficits: {group: [[quarter end, value], ...]}}. Volumes in dge.
+
+    The 'FeedStock' tab starts in 2021; the archive tab fills in 2011-2020."""
+    sheets = pd.read_excel(io.BytesIO(content), sheet_name=None, header=None)
+    current = next(n for n in sheets if n.strip().lower() == "feedstock")
+    archive = next((n for n in sheets if re.match(r"feedstock\s*2011", n.strip(), re.I)), None)
+    out = {k: {g: {} for g, _ in NG_GROUPS} for k in ("volume", "credits", "deficits")}
+    for name in filter(None, (archive, current)):
+        sections = parse_sheet(sheets[name])
+        for key, title in (("volume", "Total Volume"), ("credits", "Credits"), ("deficits", "Deficits")):
+            tab = {g: {} for g, _ in NG_GROUPS}
+            for label, rows in sections[title].items():
+                if not re.match(r"NG\b|North American|High-Solids|Dairy", label):
+                    continue
+                group = next((g for g, pat in NG_GROUPS if re.search(pat, label, re.I)), None)
+                if group is None:
+                    raise ValueError(f"unknown natural gas feedstock: {label}")
+                for d, v in rows:
+                    tab[group][d] = tab[group].get(d, 0) + v
+            for g in tab:
+                out[key][g].update(tab[g])   # the current tab wins where both cover a quarter
+    return {k: {g: sorted([d, v] for d, v in m.items()) for g, m in groups.items()} for k, groups in out.items()}
+
+
 def quarterly(cfg):
     """CARB LRT quarterly summary: credits and deficits by fuel, bank, volumes, CI."""
     links = find_workbooks(cfg["carb_quarterly_page"])
@@ -102,9 +133,14 @@ def quarterly(cfg):
     content = requests.get(links[0], headers=UA, timeout=120).content
     raw = pd.read_excel(io.BytesIO(content), sheet_name="Fuels", header=None)
     sec = parse_sheet(raw)
+    try:
+        ng = natural_gas(content)
+    except Exception as e:  # keep the fuel totals if the feedstock tabs change
+        print(f"  ! CARB feedstock tab: {e}")
+        ng = None
     write_json("lcfs_quarterly", {"source": f"CARB LCFS Reporting Tool quarterly summary ({links[0]})",
                                   "program": "California LCFS", "units": "credits/deficits in t CO2e; volumes in gal, dge, gge or kWh",
-                                  "sections": sec})
+                                  "sections": sec, "natural_gas": ng})
 
 
 if __name__ == "__main__":

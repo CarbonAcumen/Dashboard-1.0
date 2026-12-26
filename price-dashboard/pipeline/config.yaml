@@ -113,7 +113,11 @@ programs:
     root: "/climate/products/clean-fuel-regulations-credit-market-reporting/En"
     catalogue: "https://data-donnees.az.ec.gc.ca/data/climate/products/clean-fuel-regulations-credit-market-reporting/En/monthly-quarterly-credit-transfer-datasets?lang=en"
   new_mexico:
-    reports_page: "https://www.env.nm.gov/clean-transportation-fuel-program/programreportsandannouncements/"
+    reports_page: "https://www.env.nm.gov/clean-transportation-fuel-program/departmental-reports/"
+    # Read off the "Credit Generation by Fuel Type" chart, which NMED publishes only as a picture.
+    # Add each new quarter here; it is used only if it adds up to the total in the PDF.
+    credits_by_fuel:
+      2026Q2: {Ethanol: 58741, Renewable diesel: 44825, Biodiesel: 36761, Electricity: 33615, Renewable naphtha: 7910, Renewable natural gas: 2398, Fossil natural gas: 986}
 
 # California refinery production and stocks (CEC Weekly Fuels Watch).
 cec:
@@ -132,15 +136,16 @@ eia:
 # Demand tab: monthly renewable fuel demand, blend rates, moves between PADDs and
 # feedstock use (EIA, same EIA_API_KEY). codes: EIA product codes added together;
 # biodiesel / rd: the same feedstock split by plant type, where EIA publishes it.
+# The charts stack feedstocks from the bottom up in this order.
 demand:
   start: "2010-01"
   feedstock_start: "2021-01"
   feedstocks:
     - {name: "Soybean oil",         group: oils, codes: [EPOOBDSO],   biodiesel: EPOOBDSOD,  rd: EPOOBDSOR}
-    - {name: "Tallow",              group: oils, codes: [EPOOBDFSTL]}
-    - {name: "Yellow grease (UCO)", group: oils, codes: [EPOOBDFSYG]}
-    - {name: "Corn oil (DCO)",      group: oils, codes: [EPOOBDCNO],  biodiesel: EPOOBDCNOD, rd: EPOOBDCNOR}
     - {name: "Canola oil",          group: oils, codes: [EPOOBDCO],   biodiesel: EPOOBDCOD,  rd: EPOOBDCOR}
+    - {name: "Corn oil (DCO)",      group: oils, codes: [EPOOBDCNO],  biodiesel: EPOOBDCNOD, rd: EPOOBDCNOR}
+    - {name: "Yellow grease (UCO)", group: oils, codes: [EPOOBDFSYG]}
+    - {name: "Tallow",              group: oils, codes: [EPOOBDFSTL]}
     - {name: "White grease",        group: oils, codes: [EPOOBDFSWG]}
     - {name: "Poultry fat",         group: oils, codes: [EPOOBDFSPT]}
     - {name: "Other oils and fats", group: oils, codes: [EPOOBDVOO, EPOOBDAFO, EPOOBDAL]}

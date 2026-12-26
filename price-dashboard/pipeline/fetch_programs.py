@@ -1,9 +1,10 @@
 """Other clean fuel programs: Oregon CFP, British Columbia LCFS, Washington CFS
-(and New Mexico CTFP once it publishes data). Credit prices and, where the
+and New Mexico CTFP. Credit prices and, where the
 regulator publishes them, quarterly credits / deficits / volumes by fuel.
 """
 from __future__ import annotations
 
+import html
 import io
 import re
 from urllib.parse import urljoin
@@ -26,8 +27,8 @@ def get(url):
 
 
 def links(page, pattern):
-    html = get(page).text
-    return [urljoin(page, h) for h in re.findall(r'href="([^"]+)"', html) if re.search(pattern, h, re.I)]
+    text = get(page).text
+    return [urljoin(page, h) for h in re.findall(r'href="([^"]+)"', text) if re.search(pattern, h, re.I)]
 
 
 def newest_quarter_link(urls):
@@ -315,16 +316,82 @@ def canada_cfr(cfg):
 
 
 # ---------------- New Mexico ----------------
+def anchors(page: str) -> list[tuple[str, str]]:
+    """[(absolute link, link text)] on a page."""
+    found = re.findall(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', get(page).text, re.S)
+    return [(urljoin(page, html.unescape(h)), html.unescape(re.sub(r"<[^>]+>", "", t)).strip()) for h, t in found]
+
+
+def quarter_date(year, q) -> str:
+    return pd.Period(f"{int(year)}Q{int(q)}", "Q").end_time.strftime("%Y-%m-%d")
+
+
+def nm_quarters(cfg, reports) -> dict:
+    """Credits and deficits from NMED's quarterly PDF summaries. Credits by fuel
+    are only published as a picture of a chart, so they are typed into config.yaml
+    and used only while they still add up to the total in the PDF."""
+    import pdfplumber
+    credits, deficits, fuels, parties = {}, {}, {}, None
+    for url, label in reports:
+        m = re.search(r"Q([1-4])\D*(20\d\d)", label)
+        with pdfplumber.open(io.BytesIO(get(url).content)) as pdf:
+            text = "\n".join(pg.extract_text() or "" for pg in pdf.pages)
+        num = lambda what: int(re.search(what + r"[^:\n]*:\s*([\d,]+)", text)[1].replace(",", ""))
+        d = quarter_date(m[2], m[1])
+        credits[d], deficits[d] = num("Credits generated"), num("Deficits generated")
+        parties = parties or num("Total registered parties")
+        by_fuel = (cfg.get("credits_by_fuel") or {}).get(f"{m[2]}Q{m[1]}")
+        if by_fuel and sum(by_fuel.values()) == credits[d]:
+            for f, v in by_fuel.items():
+                fuels.setdefault(f, []).append([d, v])
+        else:
+            print(f"  ! New Mexico {label}: no matching credits by fuel in config.yaml")
+    ser = lambda x: sorted([d, v] for d, v in x.items())
+    return {"quarterly": {"Credits": {"Total": ser(credits), **{f: sorted(v) for f, v in fuels.items()}},
+                          "Deficits": {"Total": ser(deficits)}},
+            "quarterly_source": reports[0][0], "registered_parties": parties}
+
+
+def nm_forecast(page: str) -> dict:
+    """NMDOT's annual fuel supply forecast workbook: credits, deficits and bank by
+    year, net credits by fuel, and fuel volumes and blend rates by quarter."""
+    files = [u for u, _ in anchors(page) if re.search(r"\.xlsx(\?|$)", u, re.I)]
+    book = pd.read_excel(io.BytesIO(get(files[0]).content), sheet_name=["Credit Deficit Summary", "Demand Forecast"], header=None)
+    is_year = lambda v: isinstance(v, (int, float)) and 2020 <= v <= 2100
+    s = book["Credit Deficit Summary"]
+    years, net, cols, names = {}, {}, {}, s[1].astype(str).str.strip()
+    for i, r in s.iterrows():
+        if is_year(r[1]):
+            years[int(r[1])] = {"credits": float(r[2]), "deficits": abs(float(r[3])), "net": float(r[4]), "bank": float(r[6])}
+        elif names[i] == "Year" and is_year(r[2]):
+            cols = {c: int(v) for c, v in r.items() if is_year(v)}
+        elif cols and names[i] not in ("nan", "Total", "Bank Ending Balance"):
+            net[names[i]] = {str(y): float(r[c]) for c, y in cols.items()}
+    q = book["Demand Forecast"]
+    first = next(i for i, v in q[1].items() if str(v).strip() == "Quarter")
+    when = {c: quarter_date(q.loc[first - 1, c], v) for c, v in q.loc[first].items() if c > 3 and pd.notna(v)}
+    volumes = {}
+    for _, r in q.loc[first + 1:].iterrows():
+        if pd.isna(r[1]) or pd.isna(r[2]):
+            break
+        pct = str(r[2]).strip() == "%"
+        volumes[str(r[1]).strip()] = {"unit": str(r[2]).strip(), "data": [[d, round(float(r[c]) * (100 if pct else 1), 4)] for c, d in when.items()]}
+    return {"page": page, "file": files[0], "years": {str(y): v for y, v in years.items()}, "net_by_fuel": net, "volumes": volumes}
+
+
 def new_mexico(cfg):
-    files = links(cfg["reports_page"], r"\.xlsx?$")
-    data = [f for f in files if re.search(r"credit|transfer|quarter|summary|data", f, re.I) and not re.search(r"CI-Calc", f, re.I)]
-    if not data:
-        return {"name": "New Mexico CTFP", "note": "NMED has not published credit price or quarterly data yet; this source is checked on every run."}
-    raw = pd.read_excel(io.BytesIO(get(data[0]).content), sheet_name=0, header=None)
-    try:
-        return {"name": "New Mexico CTFP", "quarterly": parse_sheet(raw), "quarterly_source": data[0]}
-    except ValueError:
-        return {"name": "New Mexico CTFP", "note": f"New file found but not parsed yet: {data[0]}"}
+    out = {"name": "New Mexico CTFP", "units": "$/credit (t CO2e)", "source": cfg["reports_page"]}
+    found = anchors(cfg["reports_page"])
+    reports = [(u, t) for u, t in found if re.fullmatch(r"Calendar Q[1-4],? 20\d\d", t)]
+    forecasts = [(int(t), u) for u, t in found if re.fullmatch(r"20\d\d", t)]
+    for part, key in ((lambda: nm_quarters(cfg, reports), "quarterly summaries"), (lambda: {"forecast": nm_forecast(max(forecasts)[1])}, "fuel supply forecast")):
+        try:
+            out.update(part())
+        except Exception as e:  # keep whichever part still works
+            print(f"  ! New Mexico {key}: {e}")
+    if "quarterly" not in out and "forecast" not in out:
+        out["note"] = "New Mexico's reports could not be read on the last run."
+    return out
 
 
 def main():
@@ -338,7 +405,7 @@ def main():
         except Exception as e:  # one program failing shouldn't drop the others
             print(f"  ! {key}: {e}")
             progs.append({"name": key.replace('_', ' ').title(), "note": f"Fetch failed on last run: {e}"})
-    write_json("programs", {"source": "Oregon DEQ, WA Ecology, BC Ministry of Energy, ECCC, NMED", "programs": progs})
+    write_json("programs", {"source": "Oregon DEQ, WA Ecology, BC Ministry of Energy, ECCC, NMED, NMDOT", "programs": progs})
 
 
 if __name__ == "__main__":

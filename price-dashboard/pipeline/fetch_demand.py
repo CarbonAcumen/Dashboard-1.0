@@ -4,7 +4,7 @@ Monthly Biofuels Capacity and Feedstocks Update). Needs EIA_API_KEY.
 
 Demand = product supplied + refinery and blender net inputs, which is how EIA
 defines biofuel consumption. Blended biofuel is already inside the gasoline and
-distillate product supplied figures, so a fuel pool is the petroleum product's
+ULSD product supplied figures, so a fuel pool is the petroleum product's
 product supplied plus only the biofuel's own product supplied."""
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ API = "https://api.eia.gov/v2/petroleum"
 PAGE = 5000
 AREAS = {"NUS": "US", "R10": "PADD 1", "R20": "PADD 2", "R30": "PADD 3", "R40": "PADD 4", "R50": "PADD 5"}
 FUELS = {"ethanol": "EPOOXE", "rd": "EPOORDO", "biodiesel": "EPOORDB", "other": "EPOORO"}
-GASOLINE, DISTILLATE, JET = "EPM0F", "EPD0", "EPJK"
+GASOLINE, ULSD, JET = "EPM0F", "EPDXL0", "EPJK"   # ULSD: distillate with 0 to 15 ppm sulfur
 MODES = {"rail": ("move/rail", "RAIL"), "water": ("move/tb", "BMV"), "pipeline": ("move/pipe", "LMV")}
 # EIA only counts biodiesel, renewable diesel and other biofuels as product
 # supplied from January 2021 (US) and January 2023 (by PADD).
@@ -70,7 +70,7 @@ def pts(d: dict) -> list[list]:
 def demand(rows: list[dict]) -> dict:
     v = values(rows, "MBBL")
     get = lambda prod, proc, area: v.get((prod, proc, area), {})
-    months = sorted(get(GASOLINE, "VPP", "NUS").keys() & get(DISTILLATE, "VPP", "NUS").keys())
+    months = sorted(get(GASOLINE, "VPP", "NUS").keys() & get(ULSD, "VPP", "NUS").keys())
     out = {"fuels": {f: {} for f in FUELS}, "pools": {p: {} for p in ("gasoline", "diesel", "all")}}
     for code, area in AREAS.items():
         bio_start = BIO_START["US" if area == "US" else "PADD"]
@@ -80,7 +80,7 @@ def demand(rows: list[dict]) -> dict:
             net_input = get(p, "YIR", code)
             out["fuels"][f][area] = pts({m: vpp[f].get(m, 0) + net_input.get(m, 0) for m in (months if f == "ethanol" else bio_months)})
         gas = {m: get(GASOLINE, "VPP", code)[m] + vpp["ethanol"].get(m, 0) for m in months}
-        diesel = {m: get(DISTILLATE, "VPP", code)[m] + vpp["rd"].get(m, 0) + vpp["biodiesel"].get(m, 0) for m in bio_months}
+        diesel = {m: get(ULSD, "VPP", code)[m] + vpp["rd"].get(m, 0) + vpp["biodiesel"].get(m, 0) for m in bio_months}
         out["pools"]["gasoline"][area] = pts(gas)
         out["pools"]["diesel"][area] = pts(diesel)
         out["pools"]["all"][area] = pts({m: gas[m] + diesel[m] + get(JET, "VPP", code)[m] + vpp["other"].get(m, 0) for m in bio_months})
@@ -125,7 +125,7 @@ def main():
     cfg = load_config()["demand"]
     start, fuels, areas = cfg["start"], list(FUELS.values()), list(AREAS)
     with ThreadPoolExecutor(4) as ex:
-        supplied = ex.submit(fetch, "cons/psup", start, process=["VPP"], duoarea=areas, product=fuels + [GASOLINE, DISTILLATE, JET])
+        supplied = ex.submit(fetch, "cons/psup", start, process=["VPP"], duoarea=areas, product=fuels + [GASOLINE, ULSD, JET])
         inputs = ex.submit(fetch, "pnp/inpt", start, process=["YIR"], duoarea=areas, product=fuels)
         moves = {m: ex.submit(fetch, route, start, process=[proc], product=fuels) for m, (route, proc) in MODES.items()}
         feed = ex.submit(fetch, "pnp/feedbiofuel", cfg["feedstock_start"], duoarea=["NUS"])

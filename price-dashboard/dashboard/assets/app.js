@@ -873,6 +873,68 @@
     return true;
   }
 
+  /* ---------- California natural gas by feedstock (CARB "FeedStock" tab) ---------- */
+  const CA_RNG = "California RNG";
+  const NG_GROUPS = () => [["negative_ci", "−CI RNG (dairy and swine manure)", series(6)], ["other_rng", "Other RNG", series(8)], ["fossil", "Fossil NG", neutral()]];
+  const shareOf = (groups) => { const t = new Map(sumMaps(groups.map((g) => g.data))); return groups.map((g) => ({ name: g.name, data: g.data.filter(([d]) => t.get(d)).map(([d, v]) => [d, v / t.get(d) * 100]) })); };
+  function renderRng(body) {
+    const N = D.lcfs_quarterly?.natural_gas;
+    if (!N) return noData(body, "California RNG", "It fills in on the next full run.");
+    const G = NG_GROUPS(), colors = G.map(([, , c]) => c), M6 = (v) => v / 1e6, one = (v) => v;
+    const get = (k) => G.map(([g, n]) => ({ name: n, data: fromYear(N[k][g], 2019) }));
+    const cr = get("credits"), vol = get("volume");
+    const [a, b, c, d, e] = section(body, "RNG Credit Generation & Volume", "", ["California Natural Gas Credit Generation (1,000 MT)", "California Natural Gas Volume (million dge)",
+      "Share of Natural Gas Credits (%)", "Share of Natural Gas Volume (%)", "Credits per 1,000 dge (MT)"]);
+    stackedBars(a, cr, colors); stackedBars(b, vol, colors, M6, 1);
+    stackedBars(c, shareOf(cr), colors, one, 1); stackedBars(d, shareOf(vol), colors, one, 1);
+    const per = cr.map((g, i) => { const m = new Map(vol[i].data); return { name: g.name, color: colors[i], data: g.data.filter(([x]) => m.get(x) > 0).map(([x, v]) => [x, v / m.get(x) * 1000]) }; });
+    linesChart(e, per, 1);
+    const end = cr[0].data.at(-1)[0], ds = cr[0].data.map(([x]) => x), prev = ds.at(-2), ago = ds.at(-5);
+    const tbl = (title, groups, f, dp) => {
+      const tot = { name: "Total", data: sumMaps(groups.map((g) => g.data)) }, T = f(valAt(tot.data, end));
+      return `<thead><tr><th>${title}</th><th>${qLabel(end)}</th><th>${qLabel(prev)}</th><th>${qLabel(ago)}</th><th>YoY</th><th>Share</th></tr></thead><tbody>${[...groups, tot].map((g) => {
+        const [v, p, y] = [end, prev, ago].map((x) => valAt(g.data, x)), ch = pctChg(v, y);
+        return `<tr><td>${g.name}</td><td>${fmt(f(v), dp)}</td><td>${fmt(f(p), dp)}</td><td>${fmt(f(y), dp)}</td><td>${ch == null ? "–" : signed(ch, 0) + "%"}</td><td>${fmt(f(v) / T * 100, 1)}%</td></tr>`; }).join("")}</tbody>`;
+    };
+    [["Credits (1,000 MT)", cr, K, 1], ["Volume (million dge)", vol, M6, 1]].forEach((x) => { const w = el("div", { className: "table-wrap rtable" }, `<table class="data">${tbl(...x)}</table>`); body.appendChild(w); });
+    body.appendChild(el("p", { className: "muted small" }, `Natural gas used as vehicle fuel (CNG and LNG), from the FeedStock tab of CARB's quarterly summary. −CI RNG is the dairy and swine manure pathway. Other RNG is landfill gas, wastewater and food waste. Credits are gross: fossil gas now earns almost none and generated ${fmt(valAt(N.deficits.fossil, end), 0)} MT of deficits in ${qLabel(end)}. Quarters before 2021 come from CARB's archived feedstock tab. dge = diesel gallon equivalent. ${D.lcfs_quarterly.source.replace(/^.*\((https[^)]*)\).*$/, '<a href="$1" target="_blank" rel="noopener">CARB source</a>')}`));
+  }
+
+  /* ---------- New Mexico: first quarterly results and the state's fuel supply forecast ---------- */
+  function renderNewMexico(p, body) {
+    const Q = p.quarterly, F = p.forecast;
+    const put = (head, rows) => body.appendChild(el("div", { className: "table-wrap rtable" }, `<table class="data"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`));
+    const h3 = (t) => body.appendChild(el("h2", {}, t));
+    if (Q) {
+      const C = Q.Credits, De = Q.Deficits.Total, ds = C.Total.map(([d]) => d).slice(-5), end = ds.at(-1), T = valAt(C.Total, end), bal = balance(p);
+      h3(`Credits and deficits <span class="muted">reported by NMED, MT CO2e</span>`);
+      put(["", ...ds.map(qLabel), `Share of ${qLabel(end)} credits`], [
+        ...Object.entries(C).filter(([k]) => k !== "Total").map(([k, v]) => [k, ...ds.map((d) => fmt(valAt(v, d), 0)), valAt(v, end) == null ? "–" : fmt(valAt(v, end) / T * 100, 1) + "%"]),
+        ["<b>Total credits</b>", ...ds.map((d) => fmt(valAt(C.Total, d), 0)), ""], ["Total deficits", ...ds.map((d) => fmt(valAt(De, d), 0)), ""],
+        ["Net credits", ...ds.map((d) => signed(valAt(C.Total, d) - valAt(De, d), 0)), ""], ["Credit bank (est.)", ...ds.map((d) => fmt(valAt(bal.bank, d), 0)), ""]]);
+      if (ds.length > 1) { const [a] = section(body, "", "", ["New Mexico Credits vs Deficits (1,000 MT)"]); linesChart(a, [["Credits", C.Total, 6], ["Deficits", De, 2]].map(([name, v, c]) => ({ name, data: v.map(([d, x]) => [d, K(x)]), color: series(c) }))); }
+    }
+    if (F) {
+      const V = F.volumes, ys = Object.keys(F.years), first = Object.values(V)[0].data[0][0];
+      const vs = (names) => names.filter(([k]) => V[k]).map(([k, n]) => ({ name: n, data: V[k].data }));
+      h3(`Fuel supply forecast <span class="muted">New Mexico DOT, by quarter from ${qLabel(first)}</span>`);
+      const grid = el("div", { className: "rcharts two-col" }); body.appendChild(grid);
+      const mk = (t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; };
+      const one = (v) => v;
+      stackedBars(mk("Gasoline Pool Forecast (million gallons)"), vs([["Clear Gasoline", "Gasoline"], ["Ethanol", "Ethanol"]]), [series(2), series(4)], one, 1);
+      stackedBars(mk("Diesel Pool Forecast (million gallons)"), vs([["Renewable Diesel", "Renewable diesel"], ["Biodiesel", "Biodiesel"], ["Clear Diesel", "Petroleum diesel"]]), [series(1), series(6), neutral()], one, 1);
+      const bl = vs([["Ethanol Blend Rate", "Ethanol in gasoline"], ["Renewable Diesel Blend Rate", "RD in diesel"], ["Biodiesel Blend Rate", "Biodiesel in diesel"]]);
+      linesChart(mk("Blend Rate Forecast (%)"), bl.map((g, i) => ({ ...g, color: series([4, 1, 6][i]), extra: { lastValueVisible: false } })), 1);
+      stackedBars(mk("Natural Gas Forecast (million gge)"), vs([["Renewable Natural Gas", "RNG"], ["Fossil Natural Gas", "Fossil NG"]]), [series(8), neutral()], one, 2);
+      h3(`Forecast credits, deficits and bank <span class="muted">New Mexico DOT, MT CO2e</span>`);
+      const partial = first.slice(5, 7) !== "03" ? first.slice(0, 4) : null;
+      put(["", ...ys.map((y) => y === partial ? `${y} (${qLabel(first).slice(0, 2)}–Q4)` : y)], [
+        ...Object.entries(F.net_by_fuel).map(([k, v]) => [k, ...ys.map((y) => signed(v[y], 0))]),
+        ...[["Credits", "credits"], ["Deficits", "deficits"], ["<b>Net credits</b>", "net"], ["Bank at year end", "bank"]].map(([n, k]) => [n, ...ys.map((y) => fmt(F.years[y][k], 0))])]);
+    }
+    body.appendChild(el("p", { className: "muted small" }, `New Mexico's program has published no credit prices yet. The bank is estimated as credits minus deficits since the program's first reported quarter. NMED may revise a quarter as parties correct their reports. Sources: <a href="${p.source}" target="_blank" rel="noopener">NMED departmental reports</a>${F ? ` · <a href="${F.page}" target="_blank" rel="noopener">NMDOT fuel supply forecast</a>` : ""}`));
+  }
+
   /* ---------- credit trades vs average (dot charts) ---------- */
   let trPer = "w", trSized = true;
   function trBucket(t) {
@@ -1003,17 +1065,20 @@
       bl.push({ name: p.name + (r.est ? " (est.)" : ""), color, s: addLine(bc, data, color, { pointMarkersVisible: true, priceFormat: numFmt(1) }), data });
     });
     fit(bc); liveLegend(bc, $("#bankRatioLegend"), bl, 1);
-    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon and Washington (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet; New Mexico has no data yet. Both charts start in 2019.";
+    $("#bankNote").textContent = "California uses CARB's reported cumulative bank. Oregon, Washington and New Mexico (est.) build the bank from cumulative quarterly credits minus deficits since the program began. BC (est.) is annual: cumulative surplus credits ÷ a quarter of the year's debits. Canada's CFR has no published deficit data yet. Both charts start in 2019.";
 
 
     const picker = $("#progPicker"); picker.innerHTML = "";
-    progs.forEach((p) => {
+    progs.flatMap((p) => p.name === "California LCFS" ? [p, { name: CA_RNG }] : [p]).forEach((p) => {
       const b = el("button", { type: "button", className: p.name === progSel ? "on" : "", textContent: p.name });
       b.addEventListener("click", () => { progSel = p.name; rerenderKeep("programs", picker); }); picker.appendChild(b);
     });
     const p = progs.find((x) => x.name === progSel) || progs[0];
+    renderTrades.ro?.disconnect();   // its charts are about to be removed
     const body = $("#progBody"); body.innerHTML = "";
+    if (progSel === CA_RNG) return renderRng(body);
     if (!p) return;
+    if (p.name.startsWith("New Mexico") && (p.quarterly || p.forecast)) return renderNewMexico(p, body);
     if (p.note) body.appendChild(el("div", { className: "note" }, p.note));
     renderTrades(p, body);
     if (renderReport(p, body)) return;
@@ -1136,6 +1201,9 @@
   /* ---------- US trade (Census) ---------- */
   let censusSel = "tallow";
   const KG_PER_GAL_BIO = 3.31;                                  // biodiesel, about 7.3 lb/gal
+  // Feedstock imports are stored in thousand t and shown in million lb; small flows keep a decimal.
+  const T_TO_LB = 2.20462;
+  const lbUnits = (p) => ({ unit: "million lb", qf: (q) => q * T_TO_LB, dp: Math.max(...p.total.slice(-36).map((r) => r[1] * T_TO_LB)) < 20 ? 1 : 0 });
   function tradeBlock(grid, p, opts) {
     const mk = (t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; };
     const ccol = (n, i) => n === "Other" ? neutral() : series([1, 2, 3, 4, 6, 8, 7, 5][i] || 9);
@@ -1179,7 +1247,7 @@
     box.innerHTML = "";
     if (p) {
       const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
-      tradeBlock(grid, p, { label: "Imports", split: true, price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "¢/lb", pdp: 1 });
+      tradeBlock(grid, p, { label: "Imports", split: true, ...lbUnits(p), price: (q, v) => v / (q * 1e6 * 2.20462) * 100, punit: "¢/lb", pdp: 1 });
       if (p.tariff_estimated_pct != null) {
         const est = p.tariff_estimated_pct ? `For ${p.tariff_estimated_pct}% of the latest month's goods value, Census shows a tariff was owed but not how much, so it is estimated from the published rate for that origin and date.` : "All of the latest month's tariff comes from Census.";
         box.appendChild(el("p", { className: "muted small" }, `Landed cost = goods value + tariff + freight and insurance. The tariff is the duty owed at entry, before any refunds. ${est} Months when a rate changed, and the month after, are less certain. Census reports zero freight on some bulk cargoes, such as much of the Chinese UCO, so landed cost is too low in those months.`));
@@ -1193,7 +1261,7 @@
       tradeBlock(grid, x, { label: "Exports", split: true, minQ: x.unit === "thousand t" ? 0.17 : 0.05, qf: toGal, unit: "million gal", dp: 1, price: (q, v) => v / (toGal(q) * 1e6), punit: "$/gal", pdp: 2 });
     });
     const hs = (h) => h.length === 10 ? `${h.slice(0, 4)}.${h.slice(4, 6)}.${h.slice(6)}` : h.length > 4 ? `${h.slice(0, 4)}.${h.slice(4)}` : h;
-    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Tariff is Census calculated duty (CAL_DUT_MO) plus the estimate described above. Price lines skip months under 50 t (imports) or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
+    $("#censusNote").innerHTML = `${p?.note ? p.note + " " : ""}Codes: ${C.products.map((x) => `${x.name.replace(/ \(.*\)$/, "")} ${x.hs.map(hs).join(", ")}`).join("; ")}. Imports are general imports. Goods value is the customs value (GEN_VAL_MO), which leaves out freight, insurance and duty; freight + insurance is Census's import charges (GEN_CHA_MO), so goods value + freight + insurance = CIF. Tariff is Census calculated duty (CAL_DUT_MO) plus the estimate described above. Imports are shown in million lb. Price lines skip months under 50 t, about 110,000 lb (imports), or 50,000 gal (exports) for a country or district; ethanol exports are reported in litres; exports are total exports, free alongside ship. Biodiesel exports are reported in kilograms and converted at ${KG_PER_GAL_BIO} kg/gal. Census releases each month about 5 weeks after it ends and revises recent months; data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www.census.gov/foreign-trade/index.html" target="_blank" rel="noopener">Census source</a>`;
   }
 
   /* ---------- Renewable fuel demand (EIA) ---------- */
@@ -1238,8 +1306,8 @@
     const F = X.fuels, P = X.pools, unit = dmUnit === "kbd" ? "thousand b/d" : "million gal per month", dp = dmUnit === "kbd" ? 0 : 1;
     const tag = dmAvg === "m" ? "" : ", 12-month average", quiet = { lastValueVisible: false };
     const areas = ["US", ...PADDS], bio = (a) => sumMaps([F.rd[a], F.biodiesel[a]]), all = (a) => sumMaps(DM_FUELS.map(([f]) => F[f][a].filter(([d]) => d >= F.rd[a][0][0])));
-    const shares = [["Ethanol % of gasoline", (a) => dmShare(F.ethanol[a], P.gasoline[a])], ["RD % of diesel", (a) => dmShare(F.rd[a], P.diesel[a])],
-      ["Biodiesel % of diesel", (a) => dmShare(F.biodiesel[a], P.diesel[a])], ["RD + biodiesel % of diesel", (a) => dmShare(bio(a), P.diesel[a])],
+    const shares = [["Ethanol % of gasoline", (a) => dmShare(F.ethanol[a], P.gasoline[a])], ["RD % of ULSD", (a) => dmShare(F.rd[a], P.diesel[a])],
+      ["Biodiesel % of ULSD", (a) => dmShare(F.biodiesel[a], P.diesel[a])], ["RD + biodiesel % of ULSD", (a) => dmShare(bio(a), P.diesel[a])],
       ["Other % of all fuel", (a) => dmShare(F.other[a], P.all[a])], ["All biofuels % of all fuel", (a) => dmShare(all(a), P.all[a])]];
 
     top.innerHTML = `<thead><tr><th>${mon(X.as_of)}${tag}</th>${DM_FUELS.map(([, n]) => `<th>${n}</th>`).join("")}<th>Total</th>${shares.map(([n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${areas.map((a) =>
@@ -1253,8 +1321,8 @@
 
     const usCols = [4, 1, 6, 2, 3, 8];
     linesChart(mk(bl, `US blend rates (%${tag})`), shares.map(([n, s], i) => ({ name: n, data: inRangeQ(s("US")), color: series(usCols[i]), extra: quiet })), 1);
-    shares.forEach(([n, s]) => linesChart(mk(bl, `${n}, by PADD (%${tag})`), [...PADDS.map((a, i) => ({ name: a, data: inRangeQ(s(a)), color: paddColor(i), extra: quiet })),
-      { name: "US", data: inRangeQ(s("US")), color: css("--ink"), extra: { ...quiet, lineStyle: 2 } }], 1));
+    shares.forEach(([n, s]) => linesChart(mk(bl, `${n}, by PADD (%${tag})`), [...PADDS.map((a, i) => ({ name: a, data: inRangeQ(s(a)), color: paddColor(i), extra: { ...quiet, lineStyle: 1, lineWidth: 2 } })),
+      { name: "US", data: inRangeQ(s("US")), color: css("--ink"), extra: { ...quiet, lineWidth: 4 } }], 1));
 
     DM_FUELS.forEach(([f, n]) => { const b = el("button", { type: "button", className: f === dmFuel ? "on" : "", textContent: n }); b.addEventListener("click", () => { dmFuel = f; rerenderKeep("demand", pk); }); pk.appendChild(b); });
     dmMoves(X, mv, mk, unit, dmFuel === "ethanol" ? dp : 1, tag); dmFeed(X, fd, mk);
@@ -1281,7 +1349,8 @@
   }
   function dmFeed(X, grid, mk) {
     const oils = X.feedstocks.filter((f) => f.group === "oils"), grain = X.feedstocks.filter((f) => f.group === "grain");
-    const col = (f, i) => /^Other/.test(f.name) ? neutral() : series([6, 2, 4, 3, 1, 8, 7][i]);
+    const FEED_COL = { "Soybean oil": 6, "Canola oil": 1, "Corn oil (DCO)": 3, "Yellow grease (UCO)": 4, Tallow: 2, "White grease": 8, "Poultry fat": 7 };
+    const col = (f) => FEED_COL[f.name] ? series(FEED_COL[f.name]) : neutral();
     const tot = sumMaps(oils.map((f) => f.data)), tm = new Map(tot), one = (v) => v;
     stackedBars(mk(grid, "Oils and fats used for biofuels (million lb per month)"), oils.map((f) => ({ name: f.name, data: inRangeQ(f.data) })), oils.map(col), one);
     stackedBars(mk(grid, "Share of oils and fats (%)"), oils.map((f) => ({ name: f.name, data: inRangeQ(f.data.map(([d, v]) => [d, v / tm.get(d) * 100])) })), oils.map(col), one, 1);
@@ -1310,7 +1379,7 @@
     box.innerHTML = "";
     const grid = el("div", { className: "rcharts two-col" }); box.appendChild(grid);
     const cents = (q, v) => v / (q * 1e6 * 2.20462) * 100;   // thousand t and US$ -> US cents per lb
-    tradeBlock(grid, p, { label: "Imports", place: "province of clearance", price: cents, punit: "US¢/lb", pdp: 1, noPrice: true });
+    tradeBlock(grid, p, { label: "Imports", ...lbUnits(p), place: "province of clearance", price: cents, punit: "US¢/lb", pdp: 1, noPrice: true });
     const quiet = { lastValueVisible: false };
     const px = (arr, minQ) => inRangeQ((arr || []).filter((r) => r[1] > minQ).map((r) => [r[0], +cents(r[1], r[2]).toFixed(1)]));
     const mk = (t) => { const b = el("div", { className: "rchart" }, `<div class="rtitle">${t}</div><div class="chart"></div><div class="legend"></div>`); grid.appendChild(b); return b; };
@@ -1319,7 +1388,7 @@
     linesChart(mk(`${p.name.replace(/ \(\d{4}\..*\)$/, "")}: import price by origin country (US¢/lb)`),
       [{ name: "All origins", data: px(p.total, 0.001), color: neutral(), extra: { lineStyle: 2, ...quiet } },
        ...(p.countries || []).filter((c) => c.name !== "Other").map((c, i) => ({ name: c.name, data: px(c.data, 0.05), color: series([1, 2, 3, 4, 6, 8, 7, 5][i] || 9), extra: quiet }))], 1);
-    $("#caNote").innerHTML = `Codes: ${C.products.map((x) => x.name).join("; ")}. Imports by country of origin and province of clearance, from Statistics Canada's monthly HS10 trade files. Values are converted from Canadian dollars to US dollars at the monthly average USD/CAD rate, so prices are in US cents per lb; months under 50 t are left off the price lines. "Canada (re-imports)" is Canadian goods returning. Data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm" target="_blank" rel="noopener">Statistics Canada source</a>`;
+    $("#caNote").innerHTML = `Codes: ${C.products.map((x) => x.name).join("; ")}. Imports in million lb by country of origin and province of clearance, from Statistics Canada's monthly HS10 trade files. Values are converted from Canadian dollars to US dollars at the monthly average USD/CAD rate, so prices are in US cents per lb; months under 50 t (about 110,000 lb) are left off the price lines. "Canada (re-imports)" is Canadian goods returning. Data through ${new Date(C.as_of + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}. Charts show at least 3 years. <a href="https://www150.statcan.gc.ca/n1/pub/71-607-x/2021004/imp-eng.htm" target="_blank" rel="noopener">Statistics Canada source</a>`;
   }
 
   let newsSel = "All";
@@ -1481,7 +1550,7 @@
     $("#sources").innerHTML = "Sources: " + srcs.join(" · ") +
       ". Charts by <a href=\"https://www.tradingview.com/\" target=\"_blank\" rel=\"noopener\">TradingView Lightweight Charts</a>. Not investment advice.";
     const [start, prog] = decodeURIComponent(location.hash.slice(1)).split("/");  // e.g. #programs/Oregon
-    if (prog) { const m = programs().find((x) => x.name.toLowerCase().includes(prog.toLowerCase())); if (m) progSel = m.name; }
+    if (prog) { const m = [...programs(), { name: CA_RNG }].find((x) => x.name.toLowerCase().includes(prog.toLowerCase())); if (m) progSel = m.name; }
     showTab(renderers[start] ? start : start === "credits" ? "rfs" : start === "live" ? "rd" : "overview");
     if (start === "futures") requestAnimationFrame(() => $("#ovCharts").scrollIntoView());
   }
